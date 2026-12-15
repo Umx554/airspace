@@ -3,7 +3,7 @@
 **Date of handoff:** 2026-12-15 · **Deadline:** Tue 22 Dec 2026 20:00 UTC (submit by 18:00 UTC)
 
 ## Where we are
-- Phase 0 (spikes) ✅ **all passed** — details in `spikes/*/RESULT.md`, summary in `docs/DECISIONS.md` (Gate 0 + D18–D23). **Owner sign-off on Gate 0 still needed.**
+- Phase 0 (spikes) ✅ **all passed** — details in `spikes/*/RESULT.md`, summary in `docs/DECISIONS.md` (Gate 0 + D19–D24). **Owner sign-off on Gate 0 still needed.**
 - Next: **Phase 1 — Engine** (`packages/engine`, pure library), sub-phases 1.1–1.8 in `docs/PLAN.md`.
 - Collaboration system (AGENTS.md, scripts/agent, .github/, hooks) was being built by an agent at handoff — check whether its files are complete; then run `scripts/bootstrap-github.sh` to create labels/issues/milestones and pin "📡 Agent Bus". Then do the two-clone E2E test described in `docs/COLLABORATION.md`.
 

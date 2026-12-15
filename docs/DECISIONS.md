@@ -38,6 +38,7 @@ Every significant decision, including ideas we dropped and features we cut, with
 | D15 | Writes via `asApp()` | `asUser()` | Known issue: asUser fails from external MCP clients without consent entry. |
 | D16 | Web trigger with per-client bearer tokens | MCP-only ingest | CLI needs a simple non-OAuth path; MCP `report` tool remains for agents without CLI. |
 | D17 | "Load demo scenario" in-app | rely on judges installing CLI | Judges must be able to test without setup (Technical criterion says "when tested"). |
+| D18 | Team/agent coordination via GitHub Issues (one per sub-phase) + `scripts/agent` (claim/update/handoff/inbox, Agent Bus issue, machine-readable comment footers, offline outbox) + Claude Code SessionStart/UserPromptSubmit hooks | Jira for our own tracking, Slack/Discord, shared lock files in the repo | GitHub-native, works for every agent tool via `gh`, no extra accounts or servers; hooks give Claude Code automatic awareness; see docs/COLLABORATION.md. |
 
 ## Cut / deferred features (kept on record)
 
@@ -72,9 +73,9 @@ _(filled in as we go)_
 ## Decisions from Gate 0 (2026-12-15)
 | # | Decision | Reason |
 |---|---|---|
-| D18 | Nudge also on **Read** (PreToolUse/PostToolUse on Read) not only Edit | Hook additionalContext arrives with the tool result, i.e. after the edit; agents always Read before Edit |
-| D19 | Pre-edit hook latency target relaxed to <150 ms | Node startup alone ~77 ms on this machine |
-| D20 | Bitbucket "Required" (blocking) checks need **Premium**; free plan shows pass/fail only | Verified live in repo settings. Demo: show ✅/❌ on PR; state enforcement needs Premium (or use a Premium trial if user chooses) |
-| D21 | Retry `forge install` once on "unexpected error" | Seen once live |
-| D22 | Batch SQL writes (multi-row upserts) | Each query round-trip is slow vs 3–7 ms DB time |
-| D23 | Run Forge CLI under Node 24 (`mise exec node@24 -- forge`) | Installed under both; Node 26 unsupported |
+| D19 | Nudge also on **Read** (PreToolUse/PostToolUse on Read) not only Edit | Hook additionalContext arrives with the tool result, i.e. after the edit; agents always Read before Edit |
+| D20 | Pre-edit hook latency target relaxed to <150 ms | Node startup alone ~77 ms on this machine |
+| D21 | Bitbucket "Required" (blocking) checks need **Premium**; free plan shows pass/fail only | Verified live in repo settings. Demo: show ✅/❌ on PR; state enforcement needs Premium (or use a Premium trial if user chooses) |
+| D22 | Retry `forge install` once on "unexpected error" | Seen once live |
+| D23 | Batch SQL writes (multi-row upserts) | Each query round-trip is slow vs 3–7 ms DB time |
+| D24 | Run Forge CLI under Node 24 (`mise exec node@24 -- forge`) | Installed under both; Node 26 unsupported |
