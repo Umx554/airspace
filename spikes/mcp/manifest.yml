@@ -1,0 +1,61 @@
+modules:
+  rovo:mcp:
+    - key: airspace-spike-mcp
+      name: Airspace spike MCP
+      tools:
+        - spike-echo
+        - spike-comment
+  action:
+    - key: spike-echo
+      name: Spike echo
+      function: echo-fn
+      actionVerb: GET
+      description: >
+        Echo a message back as JSON. Use to test that the Airspace spike MCP
+        tools are reachable. Returns the message plus the caller context.
+      inputs:
+        message:
+          title: Message
+          type: string
+          required: true
+          description: Any text to echo back.
+    - key: spike-comment
+      name: Spike comment
+      function: comment-fn
+      actionVerb: UPDATE
+      description: >
+        Post a plain-text comment on a Jira issue as the app. Use when asked to
+        add a spike test comment to an issue by its key, for example KAN-1.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: Jira issue key, for example KAN-1.
+        text:
+          title: Text
+          type: string
+          required: true
+          description: Comment body as plain text.
+  function:
+    - key: echo-fn
+      handler: index.echo
+    - key: comment-fn
+      handler: index.comment
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  rovo:
+    tag: airspc
+    description: Airspace spike - tests Rovo MCP tools callable from Claude Code.
+    keywords:
+      - airspace
+      - spike
+      - mcp
+  id: ari:cloud:ecosystem::app/322bfdcd-0c4e-4284-99b9-858c0a6e8b80

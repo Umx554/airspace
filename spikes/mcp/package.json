@@ -1,0 +1,11 @@
+{
+  "name": "airspace-spike-mcp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@forge/api": "^8.6.0"
+  }
+}

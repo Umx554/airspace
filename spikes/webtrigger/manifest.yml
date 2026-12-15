@@ -1,0 +1,17 @@
+modules:
+  webtrigger:
+    - key: airspace-api
+      function: api
+      urlFormat: v2
+      response:
+        type: dynamic
+  function:
+    - key: api
+      handler: index.handler
+app:
+  id: ari:cloud:ecosystem::app/8c6966aa-cee1-4339-a8b6-21cc2941e28f
+  runtime:
+    name: nodejs24.x
+permissions:
+  scopes:
+    - storage:app

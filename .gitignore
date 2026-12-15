@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+
+# Forge
+.forge/
+
+# test output
+coverage/
+
+# logs
+*.log
+npm-debug.log*
+
+# secrets / tokens
+.env
+.env.*
+!.env.example
+.airspace-token
+*.token
+*token*.json
+.airspace/credentials*
+
+# OS / editor
+.DS_Store
+*.local.json
+
+# agent coordination (see AGENTS.md)
+.agent-name
+LIVE.local.json
+.claude/settings.local.json

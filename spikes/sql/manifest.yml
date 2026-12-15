@@ -1,0 +1,14 @@
+modules:
+  sql:
+    - key: main
+      engine: mysql
+  webtrigger:
+    - key: sql-spike
+      function: spike
+  function:
+    - key: spike
+      handler: index.handler
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/26175a4d-2a09-448b-a637-bfa86521defd

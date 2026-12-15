@@ -1,0 +1,24 @@
+modules:
+  bitbucket:mergeCheck:
+    - key: airspace-clearance
+      function: check
+      name: Airspace clearance
+      description: Asks Airspace for Jira whether this branch is cleared to merge.
+      triggers:
+        - on-merge
+        - on-code-pushed
+  function:
+    - key: check
+      handler: index.check
+app:
+  id: ari:cloud:ecosystem::app/5179f55f-6811-4ad3-871b-3cdcc63f5058
+  runtime:
+    name: nodejs24.x
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+    - read:repository:bitbucket
+  external:
+    fetch:
+      backend:
+        - address: "*.webtrigger.atlassian.app"

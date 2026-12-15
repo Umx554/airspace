@@ -60,7 +60,7 @@ _(filled in as we go)_
 
 | Gate | Date | Result | Notes |
 |---|---|---|---|
-| 0 | | | |
+| 0 | 2026-12-15 | ✅ PASS (all 6 spikes) | 0.1 tooling · 0.2 SQL live (upserts, errno 1062 at err.context.debug) · 0.3 webtrigger bearer auth live (~0.56 s RTT, URL stable) · 0.4 rovo:mcp from Claude Code (echo + Jira comment on AIR-1; accountId at context.principal.accountId, cloudId at payload.context.cloudId; admin must enable 'Expose tools' BEFORE OAuth) · 0.5 Bitbucket merge check runs on-code-pushed, BLOCKED/CLEARED by mock, full SHA · 0.6 hook additionalContext reaches model |
 | 1 | | | |
 | 2 | | | |
 | 3 | | | |
@@ -68,3 +68,13 @@ _(filled in as we go)_
 | 5 | | | |
 | 6 | | | |
 | 7 | | | |
+
+## Decisions from Gate 0 (2026-12-15)
+| # | Decision | Reason |
+|---|---|---|
+| D18 | Nudge also on **Read** (PreToolUse/PostToolUse on Read) not only Edit | Hook additionalContext arrives with the tool result, i.e. after the edit; agents always Read before Edit |
+| D19 | Pre-edit hook latency target relaxed to <150 ms | Node startup alone ~77 ms on this machine |
+| D20 | Bitbucket "Required" (blocking) checks need **Premium**; free plan shows pass/fail only | Verified live in repo settings. Demo: show ✅/❌ on PR; state enforcement needs Premium (or use a Premium trial if user chooses) |
+| D21 | Retry `forge install` once on "unexpected error" | Seen once live |
+| D22 | Batch SQL writes (multi-row upserts) | Each query round-trip is slow vs 3–7 ms DB time |
+| D23 | Run Forge CLI under Node 24 (`mise exec node@24 -- forge`) | Installed under both; Node 26 unsupported |

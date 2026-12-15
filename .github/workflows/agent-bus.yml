@@ -1,0 +1,134 @@
+name: agent-bus
+
+# Low-noise automation for the agent coordination protocol (see AGENTS.md):
+#  - every relevant issue/PR event -> one line in the rolling "Activity log" comment on the
+#    Agent Bus issue (edited in place: no notifications);
+#  - only important events -> a NEW comment on the Agent Bus: PR merged, gate passed,
+#    needs:owner added, CI failed on the default branch;
+#  - bookkeeping: closed issues get status:done; gate issues (G<n> …) can only be closed by
+#    the repository owner (reopened otherwise).
+# Uses only GITHUB_TOKEN. pull_request_target is used so PRs from forks can be logged; this
+# workflow never checks out or runs PR code.
+
+on:
+  issues:
+    types: [opened, closed, reopened, labeled, assigned]
+  pull_request_target:
+    types: [opened, closed, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  issues: write
+  pull-requests: read
+  actions: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const ev = context.eventName;
+            const p = context.payload;
+            const footer = (meta) => `<!-- agent-msg v1 ${JSON.stringify({ agent: 'github-actions', ts: new Date().toISOString(), ...meta }).replace(/--/g, '-\\u002d').replace(/>/g, '\\u003e')} -->`;
+            async function busNumber() {
+              const list = await github.rest.issues.listForRepo({ owner, repo, labels: 'agent-update', state: 'open', per_page: 50 });
+              const bus = list.data.find((i) => /Agent Bus/i.test(i.title));
+              return bus ? bus.number : null;
+            }
+            async function broadcast(text, meta) {
+              const n = await busNumber();
+              if (!n) return core.warning('Agent Bus issue not found; run scripts/bootstrap-github.sh');
+              await github.rest.issues.createComment({ owner, repo, issue_number: n, body: `${text}\n\n${footer(meta)}` });
+            }
+            const STATUS = ['todo', 'in-progress', 'blocked', 'review', 'done', 'stale'].map((s) => `status:${s}`);
+            async function setStatus(issue, status) {
+              const have = (issue.labels || []).map((l) => l.name);
+              for (const l of have) if (STATUS.includes(l) && l !== status) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: l }).catch(() => {});
+              }
+              if (!have.includes(status)) await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: [status] });
+            }
+
+            if (ev === 'issues') {
+              const i = p.issue;
+              if (/Agent Bus/i.test(i.title)) return;
+              const gate = i.title.match(/^G(\d+)\s/);
+              if (p.action === 'closed' && gate) {
+                if (p.sender.login.toLowerCase() !== owner.toLowerCase() && p.sender.type !== 'Bot') {
+                  await github.rest.issues.update({ owner, repo, issue_number: i.number, state: 'open' });
+                  await github.rest.issues.createComment({ owner, repo, issue_number: i.number,
+                    body: `Reopened: phase gates are signed off only by the owner @${owner}. Post the gate evidence here and add \`needs:owner\`.\n\n${footer({ type: 'gate', issue: i.number, rejected: true })}` });
+                  return;
+                }
+                await setStatus(i, 'status:done');
+                await broadcast(`🚦 **Gate ${gate[1]} passed** — signed off by @${p.sender.login} (#${i.number}). Phase ${Number(gate[1]) + 1} may start. Record it in docs/DECISIONS.md → "Phase gate results".`, { type: 'gate', issue: i.number, gate: Number(gate[1]) });
+              } else if (p.action === 'closed' && i.state_reason !== 'not_planned') {
+                await setStatus(i, 'status:done');
+              } else if (p.action === 'reopened') {
+                await setStatus(i, 'status:todo');
+              } else if (p.action === 'labeled' && p.label.name === 'needs:owner') {
+                await broadcast(`🙋 **Needs owner** — #${i.number} ${i.title} (labelled by @${p.sender.login}) · @${owner}`, { type: 'needs-owner', issue: i.number, to: `@${owner}` });
+              }
+            } else if (ev === 'pull_request_target' && p.action === 'closed' && p.pull_request.merged) {
+              const pr = p.pull_request;
+              const closes = [...(pr.body || '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi)].map((m) => `#${m[1]}`);
+              await broadcast(`✅ **PR #${pr.number} merged** into \`${pr.base.ref}\`: ${pr.title} (by @${pr.user.login})${closes.length ? ` — closes ${closes.join(', ')}` : ''}. Rebase/merge \`${pr.base.ref}\` into your branch.`, { type: 'merged', issue: pr.number, closes: closes.map((c) => Number(c.slice(1))) });
+            } else if (ev === 'workflow_run') {
+              const run = p.workflow_run;
+              const def = p.repository.default_branch;
+              if (run.conclusion === 'failure' && run.head_branch === def && run.event === 'push') {
+                await broadcast(`🔴 **CI failed on \`${def}\`** at ${run.head_sha.slice(0, 7)}: ${run.html_url} — whoever touched it last, please fix or revert first.`, { type: 'ci-failed', sha: run.head_sha, url: run.html_url });
+              }
+            }
+
+  activity-log:
+    # Best effort: one serialized writer edits the single log comment.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: agent-bus-activity-log
+      cancel-in-progress: false
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const ev = context.eventName;
+            const p = context.payload;
+            let line = null;
+            const who = p.sender ? `@${p.sender.login}` : '';
+            if (ev === 'issues') {
+              const i = p.issue;
+              if (/Agent Bus/i.test(i.title)) return;
+              if (p.action === 'labeled' && !/^(status:|needs:owner)/.test(p.label.name)) return;
+              const what = p.action === 'labeled' ? `labelled ${p.label.name}` : p.action === 'assigned' ? `assigned to @${p.assignee.login}` : p.action;
+              line = `#${i.number} ${i.title} — ${what} by ${who}`;
+            } else if (ev === 'pull_request_target') {
+              const pr = p.pull_request;
+              const what = p.action === 'closed' ? (pr.merged ? 'merged' : 'closed unmerged') : p.action.replace(/_/g, ' ');
+              line = `PR #${pr.number} ${pr.title} — ${what} by ${who}`;
+            } else if (ev === 'workflow_run') {
+              const r = p.workflow_run;
+              if (r.conclusion !== 'failure') return;
+              line = `CI failed on ${r.head_branch} (${r.head_sha.slice(0, 7)}) ${r.html_url}`;
+            }
+            if (!line) return;
+            const list = await github.rest.issues.listForRepo({ owner, repo, labels: 'agent-update', state: 'open', per_page: 50 });
+            const bus = list.data.find((i) => /Agent Bus/i.test(i.title));
+            if (!bus) return;
+            const MARK = '<!-- activity-log -->';
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: bus.number, per_page: 100 });
+            const log = comments.find((c) => (c.body || '').startsWith(MARK) && c.user.type === 'Bot');
+            const stamp = new Date().toISOString().slice(5, 16).replace('T', ' ');
+            const entry = `- \`${stamp}Z\` ${line.replace(/\s+/g, ' ').slice(0, 200)}`;
+            const header = `${MARK}\n**Activity log** (newest first, last 60 events; edited in place, no notifications)\n`;
+            const old = log ? log.body.split('\n').filter((l) => l.startsWith('- ')) : [];
+            const body = `${header}\n${[entry, ...old].slice(0, 60).join('\n')}`;
+            if (log) await github.rest.issues.updateComment({ owner, repo, comment_id: log.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number: bus.number, body });

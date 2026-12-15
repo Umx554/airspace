@@ -1,0 +1,14 @@
+{
+  "name": "@airspace/engine",
+  "version": "0.1.0",
+  "description": "Pure overlap/decision/clearance engine for Airspace (no I/O)",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22 <25"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "airspace-cli",
+  "version": "0.1.0",
+  "description": "Airspace local client CLI",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "airspace": "src/bin.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@airspace/engine": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22 <25"
+  }
+}

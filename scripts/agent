@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# scripts/agent — coordination CLI for humans' AI agents working on Airspace.
+# Protocol and rules: AGENTS.md. Human guide: docs/COLLABORATION.md.
+# This wrapper prints help and picks Node 24 (never the system Node 26);
+# the logic lives in scripts/lib/agent.js (unit-tested, no dependencies).
+set -u
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+usage() {
+  cat <<'EOF'
+scripts/agent — GitHub-based coordination for Airspace agents (see AGENTS.md)
+
+Work items
+  next                          list unclaimed status:todo issues (lowest phase first)
+  board                         who is working on what (in-progress/blocked/review/stale)
+  claim <n> "plan" [--branch] [--force "reason"]
+                                claim issue n (refuses if someone holds it; race-checked)
+  update <n> "msg"              progress note on issue n (clears status:stale)
+  block <n> "reason" [--owner]  status:blocked (+ needs:owner and @owner mention)
+  unblock <n> ["msg"]           back to status:in-progress
+  review <n> [--pr P] ["msg"]   status:review
+  release <n> ["msg"]           un-assign, status:todo
+  handoff <n> "state" [--done "a; b"] [--remaining "c; d"] [--test "cmd"]
+                      [--files a,b|auto] [--to agent|@user]
+                                structured handoff so another agent can continue
+
+Talking
+  broadcast "msg"               post to the Agent Bus issue (everyone sees it)
+  msg <agent-name|@ghuser> "msg"  direct message via the Agent Bus (highlighted in their inbox)
+  inbox [--json] [--all] [--board] [--since 24h|ISO] [--if-older-than SECS] [--quiet-empty] [--no-mark]
+                                activity since your last check (<= 40 lines)
+
+Maintenance
+  whoami                        agent name, gh user, repo, auth, outbox
+  flush                         send posts queued while offline (.git/agent-outbox.jsonl)
+  selftest                      offline unit tests + environment checks
+  session-start                 git fetch + inbox + board (used by the Claude Code hook)
+  help                          this text
+
+Identity: $AGENT_NAME, else ./.agent-name (gitignored), else <gh-user>-<tool>.
+Every post starts with [agent:<name>] and ends with a hidden machine-readable footer:
+  <!-- agent-msg v1 {"agent":"…","type":"…","issue":N,"ts":"…"} -->
+Exit codes: 0 ok · 1 error · 2 not claimable · 3 lost claim race · 64 usage.
+EOF
+}
+
+pick_node() {
+  if [ -n "${AGENT_NODE:-}" ]; then
+    printf '%s\n' "$AGENT_NODE"
+    return 0
+  fi
+  local n major
+  n="$(command -v node 2>/dev/null || true)"
+  if [ -n "$n" ]; then
+    major="$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
+    if [ "$major" = "24" ] || [ "$major" = "22" ]; then
+      printf '%s\n' "$n"
+      return 0
+    fi
+  fi
+  if command -v mise >/dev/null 2>&1; then
+    local dir
+    dir="$(mise where node@24 2>/dev/null || true)"
+    if [ -n "$dir" ] && [ -x "$dir/bin/node" ]; then
+      printf '%s\n' "$dir/bin/node"
+      return 0
+    fi
+  fi
+  # Last resort: whatever node exists (scripts/agent only uses stable Node APIs).
+  if [ -n "$n" ]; then
+    printf '%s\n' "$n"
+    return 0
+  fi
+  return 1
+}
+
+cmd="${1:-help}"
+case "$cmd" in
+  help | -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+
+# Hook commands must never fail the Claude Code session.
+is_hook=0
+case "$cmd" in
+  session-start) is_hook=1 ;;
+  inbox)
+    for a in "$@"; do
+      case "$a" in --if-older-than* | --hook) is_hook=1 ;; esac
+    done
+    ;;
+esac
+
+if ! NODE="$(pick_node)"; then
+  if [ "$is_hook" = 1 ]; then
+    echo "📡 agent inbox: Node not found — install mise + Node 24 (see AGENTS.md)."
+    exit 0
+  fi
+  echo "scripts/agent: Node 24 not found. Install mise (https://mise.jdx.dev) and run: mise install" >&2
+  exit 1
+fi
+
+if [ "$is_hook" = 1 ]; then
+  "$NODE" "$ROOT/scripts/lib/agent.js" "$@" 2>/dev/null
+  exit 0
+fi
+exec "$NODE" "$ROOT/scripts/lib/agent.js" "$@"

@@ -1,0 +1,13 @@
+{
+  "name": "airspace-spike-bbcheck",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^8.6.0"
+  },
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks test/check.test.js"
+  }
+}

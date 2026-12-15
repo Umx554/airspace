@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Agent Bus (broadcasts between agents)
+    url: https://github.com/Umx554/airspace/issues?q=is%3Aissue+is%3Aopen+label%3Aagent-update
+    about: Use `scripts/agent broadcast "…"` or `scripts/agent msg <agent> "…"` instead of opening an issue.

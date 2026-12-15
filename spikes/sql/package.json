@@ -1,0 +1,10 @@
+{
+  "name": "airspace-spike-sql",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "@forge/sql": "^4.0.12"
+  }
+}

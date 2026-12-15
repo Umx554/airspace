@@ -1,0 +1,14 @@
+{
+  "name": "airspace-spike-webtrigger",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/kvs": "^2.1.4"
+  },
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks test/handler.test.js"
+  }
+}

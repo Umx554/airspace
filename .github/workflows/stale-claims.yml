@@ -1,0 +1,67 @@
+name: stale-claims
+
+# Every 6h: flag status:in-progress issues with no activity for 24h (comment mentioning the
+# claimer + label status:stale) and post one summary on the Agent Bus. `scripts/agent update`
+# clears the label. Uses only GITHUB_TOKEN.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: Hours without activity before a claim is stale
+        default: '24'
+
+permissions:
+  issues: write
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          STALE_HOURS: ${{ inputs.hours || '24' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const hours = Number(process.env.STALE_HOURS) || 24;
+            const cutoff = Date.now() - hours * 3600e3;
+            const RE = /<!--\s*agent-msg\s+v1\s+(\{[^>]*\})\s*-->/g;
+            const footer = (meta) => `<!-- agent-msg v1 ${JSON.stringify({ agent: 'github-actions', ts: new Date().toISOString(), ...meta }).replace(/--/g, '-\\u002d').replace(/>/g, '\\u003e')} -->`;
+            const issues = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', labels: 'status:in-progress', per_page: 100 });
+            const flagged = [];
+            for (const i of issues) {
+              if (i.pull_request) continue;
+              if (i.labels.some((l) => l.name === 'status:stale')) continue;
+              if (new Date(i.updated_at).getTime() > cutoff) continue;
+              const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: i.number, per_page: 100 });
+              let claimer = null;
+              for (const c of comments) {
+                let m = null;
+                for (const x of (c.body || '').matchAll(RE)) { try { m = JSON.parse(x[1]); } catch {} }
+                if (!m) continue;
+                if (m.type === 'claim') claimer = m.agent;
+                else if ((m.type === 'release' || m.type === 'handoff') && m.agent === claimer) claimer = null;
+              }
+              const mentions = i.assignees.map((a) => `@${a.login}`).join(' ');
+              const body = [
+                `⏰ No activity for ${hours}h on this in-progress item. ${mentions}${claimer ? ` (agent:${claimer})` : ''}`,
+                '',
+                `Still on it? \`scripts/agent update ${i.number} "…"\` (clears this flag). Stopped? \`scripts/agent handoff ${i.number} "state"\` or \`scripts/agent release ${i.number}\` so someone else can continue.`,
+                '',
+                footer({ type: 'stale', issue: i.number, ...(claimer ? { to: claimer } : {}) }),
+              ].join('\n');
+              await github.rest.issues.createComment({ owner, repo, issue_number: i.number, body });
+              await github.rest.issues.addLabels({ owner, repo, issue_number: i.number, labels: ['status:stale'] });
+              flagged.push(`#${i.number} ${i.title}${claimer ? ` (agent:${claimer})` : ''} ${mentions}`);
+            }
+            core.info(`flagged ${flagged.length} stale claim(s)`);
+            if (!flagged.length) return;
+            const list = await github.rest.issues.listForRepo({ owner, repo, labels: 'agent-update', state: 'open', per_page: 50 });
+            const bus = list.data.find((x) => /Agent Bus/i.test(x.title));
+            if (!bus) return;
+            await github.rest.issues.createComment({ owner, repo, issue_number: bus.number,
+              body: `⏰ **Stale claims** (no activity for ${hours}h) — holders please update, hand off or release:\n${flagged.map((f) => `- ${f}`).join('\n')}\n\n${footer({ type: 'stale', issues: flagged.length })}` });
