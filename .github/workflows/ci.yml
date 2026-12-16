@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Engine coverage (Gate 1, fails below 90% lines)
+        run: npm run test:engine:coverage
       - name: Shell scripts (syntax + shellcheck)
         run: |
           bash -n scripts/agent
