@@ -1,0 +1,9 @@
+diff --git a/py/retry.py b/py/retry.py
+index 880e78e..6cd25f1 100644
+--- a/py/retry.py
++++ b/py/retry.py
+@@ -2,2 +2,2 @@ def retry(n):
+-    for i in range(n):
+-        call()
++	for i in range(n):
++        call( )

@@ -1,0 +1,21 @@
+diff --git a/quoted/sp ace.txt b/quoted/sp ace.txt
+index 587be6b..d735d34 100644
+--- a/quoted/sp ace.txt	
++++ b/quoted/sp ace.txt	
+@@ -1 +1 @@
+-x
++x2
+diff --git "a/quoted/tab\t\"q\".txt" "b/quoted/tab\t\"q\".txt"
+index b680253..67d0c15 100644
+--- "a/quoted/tab\t\"q\".txt"
++++ "b/quoted/tab\t\"q\".txt"
+@@ -1 +1 @@
+-z
++z2
+diff --git "a/quoted/\303\274n\303\257.txt" "b/quoted/\303\274n\303\257.txt"
+index 975fbec..1a78173 100644
+--- "a/quoted/\303\274n\303\257.txt"
++++ "b/quoted/\303\274n\303\257.txt"
+@@ -1 +1 @@
+-y
++y2

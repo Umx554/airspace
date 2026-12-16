@@ -1,0 +1,16 @@
+diff --git a/newdel/dead.txt b/newdel/dead.txt
+deleted file mode 100644
+index d3bc718..0000000
+--- a/newdel/dead.txt
++++ /dev/null
+@@ -1,2 +0,0 @@
+-gone
+-bye
+diff --git a/newdel/fresh.txt b/newdel/fresh.txt
+new file mode 100644
+index 0000000..5786b13
+--- /dev/null
++++ b/newdel/fresh.txt
+@@ -0,0 +1,2 @@
++brand
++new
