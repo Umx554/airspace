@@ -1,0 +1,9 @@
+diff --git a/dashes/q.sql b/dashes/q.sql
+index 9677218..0a64e66 100644
+--- a/dashes/q.sql
++++ b/dashes/q.sql
+@@ -2,2 +2,2 @@ keep
+--- sql comment
+---- triple
++++ plus
+++++ triple plus

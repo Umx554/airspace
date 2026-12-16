@@ -1,0 +1,10 @@
+diff --git a/renmod/old_name.c b/renmod/moved/new_name.c
+similarity index 96%
+rename from renmod/old_name.c
+rename to renmod/moved/new_name.c
+index 01bea97..5a8732b 100644
+--- a/renmod/old_name.c
++++ b/renmod/moved/new_name.c
+@@ -3 +3 @@ rename me 2
+-rename me 3
++edited 3

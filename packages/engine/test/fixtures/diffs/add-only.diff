@@ -1,0 +1,7 @@
+diff --git a/add/a.txt b/add/a.txt
+index c4352f8..4821a22 100644
+--- a/add/a.txt
++++ b/add/a.txt
+@@ -5,0 +6,2 @@ line 5
++inserted A
++inserted B
