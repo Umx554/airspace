@@ -1,0 +1,4 @@
+diff --git a/ren/old_name.c b/ren/new_name.c
+similarity index 100%
+rename from ren/old_name.c
+rename to ren/new_name.c

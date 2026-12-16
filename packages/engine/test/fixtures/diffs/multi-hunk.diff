@@ -1,0 +1,16 @@
+diff --git a/multi/a.txt b/multi/a.txt
+index c4352f8..fa35eec 100644
+--- a/multi/a.txt
++++ b/multi/a.txt
+@@ -2 +2 @@ line 1
+-line 2
++changed 2
+@@ -10 +9,0 @@ line 9
+-line 10
+@@ -15,0 +15 @@ line 15
++new after 15
+@@ -19,2 +19,2 @@ line 18
+-line 19
+-line 20
++LINE 19
++LINE 20

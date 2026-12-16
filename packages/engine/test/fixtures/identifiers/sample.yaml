@@ -1,0 +1,5 @@
+retry_policy:
+  max_attempts: 5
+  enabled: true
+  backoff: null
+  endpoints: [payments_api, ledger]

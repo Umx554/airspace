@@ -61,15 +61,16 @@ The **engine** is shared by CLI (local radar + pre-edit decisions) and the Jira 
 
 ## 4. Overlap engine (deterministic)
 
-1. **Normalise to base coordinates.** All hunks expressed in merge-base line numbers. If two sessions have different bases, map via fingerprint lookup; unmatched → fall back to same-file LOW.
+1. **Normalise to base coordinates.** All hunks expressed in merge-base line numbers (renames: the base path is `oldPath`). If two sessions have different bases, same-file hunks are compared by fingerprint: equal → HIGH, else POSSIBLE (shared identifier) or LOW (D27).
 2. **Noise filter** → drop lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`, `poetry.lock`, `go.sum`…), configured generated globs, whitespace-only hunks.
 3. **Severity:**
    - ranges intersect → **HIGH**
    - gap ≤ 10 lines → **MED**
-   - share ≥1 identifier hash in different regions/files → **POSSIBLE** (silent-conflict candidate)
+   - share ≥1 identifier hash in different regions/files → **POSSIBLE** (silent-conflict candidate; cross-file overlaps carry `pathB`)
    - same file, gap > 10 → **LOW**
 4. **Routing:** LOW → radar only · MED/POSSIBLE → nudge both · HIGH + intents differ → Decision · HIGH + same issue → nudge only (same task).
-5. **Human priority:** if one side is human, agent side is nudged "human is editing here"; decision owner defaults to the human's lead.
+5. **Human priority:** if one side is human, only the agent side is nudged "human is editing here"; decision owner defaults to the human's lead.
+6. **Pipeline (D30):** `analyse()` in `packages/engine/src/pipeline.js` runs parseDiff → attachFingerprints → attachIdentifiers → filterNoise → findOverlaps → reconcile (+ re-ask) → buildPlan (+ cycle decisions); `clearanceFor()` gives the §7 verdict. One overlap per session pair and file, at its top severity, with the fingerprints (`fpsA`/`fpsB`) decisions pin to.
 
 ## 5. Decisions lifecycle
 ```
@@ -83,10 +84,11 @@ The **engine** is shared by CLI (local radar + pre-edit decisions) and the Jira 
 ```
 - Stored in SQL; mirrored as a Jira issue (type Task, label `airspace-decision`) linking both work issues, with both intents + regions, assigned to owner.
 - Owner choices: **A first**, **B first**, **Both, coordinate** (adds note), **Drop one**.
-- Escalation: if STALE re-ask happens > 1 time in an hour → comment + assign to project lead.
+- Escalation: if STALE re-ask happens > 1 time in an hour → comment + assign to project lead. The engine re-asks STALE decisions automatically; a second re-ask within the hour keeps the decision STALE and marks it `escalated` (event `escalate`, D28/D30).
+- Staleness compares the pinned **base-region** fingerprints: widening or moving an edit makes a decision stale; re-editing the same base lines does not (D32).
 
 ## 6. Merge plan
-Directed graph: node = session, edge from X→Y if they overlap and X should merge first. Ordering heuristic: decided precedence > fewer changed lines > earlier start. Topological sort; cycles → Decision. Materialised as Jira "Blocks" links between work issues (created/removed idempotently).
+Directed graph: node = session, edge from X→Y if they overlap and X should merge first. Ordering heuristic: decided precedence > fewer changed lines > earlier start. Topological sort; cycles → Decision (one per cycle; deciding it breaks the cycle; it closes if the cycle disappears while OPEN). A decided "drop" removes that session's edges. Materialised as Jira "Blocks" links between work issues (created/removed idempotently).
 
 ## 7. Clearance (exact, at merge time)
 Input `(repo, branch, headSha, target)`.
@@ -94,7 +96,7 @@ Input `(repo, branch, headSha, target)`.
 2. Require client to have synced `headSha` (client syncs on push via pre-push hook). If last sync SHA ≠ headSha → BLOCKED "re-sync needed".
 3. Any OPEN or STALE decision involving this session → BLOCKED.
 4. Merge plan says another session must merge first and it hasn't → BLOCKED (overridable by owner).
-5. Else CLEARED. Result stored keyed by headSha (any new push = new SHA = new evaluation).
+5. Else CLEARED. The verdict also carries `allowed` (the merge-check answer; UNKNOWN follows the policy) and reasons in order RESYNC → DECISION → ORDER (codes `NO_SESSION`, `RESYNC`, `DECISION`, `ORDER`). Result stored keyed by headSha (any new push = new SHA = new evaluation).
 After merge event → re-evaluate all sessions on target (FR10).
 
 ## 8. Data model (Forge SQL, TiDB/MySQL; no FKs; no AUTO_INCREMENT)

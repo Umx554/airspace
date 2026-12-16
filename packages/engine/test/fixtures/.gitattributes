@@ -1,0 +1,2 @@
+# Diff fixtures are byte-exact git output (CRLF content, trailing tabs).
+*.diff -text whitespace=-trailing-space,-cr-at-eol
