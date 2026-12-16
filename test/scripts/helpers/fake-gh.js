@@ -4,6 +4,7 @@
 //   FAKE_GH_FAIL=1          every network command fails like a connection error
 //   FAKE_GH_RACE_AGENT=x    when a claim is posted, insert an EARLIER claim by agent x (simulated race)
 //   FAKE_GH_USER=login      the authenticated user
+//   FAKE_GH_REALTIME=1      timestamps follow the real clock (for since/last-seen logic)
 import fs from 'node:fs';
 
 const file = process.env.FAKE_GH_STATE;
@@ -26,7 +27,7 @@ if (process.env.FAKE_GH_FAIL === '1') fail('error connecting to api.github.com')
 
 const s = load();
 s.clock = s.clock || Date.parse('2026-12-16T10:00:00Z');
-const tick = () => new Date((s.clock += 1000)).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const tick = () => new Date((s.clock = process.env.FAKE_GH_REALTIME === '1' ? Math.max(s.clock + 1, Date.now()) : s.clock + 1000)).toISOString().replace(/\.\d{3}Z$/, 'Z');
 const issueOf = (n) => s.issues.find((i) => i.number === Number(n)) || fail(`GraphQL: Could not resolve to an Issue with the number of ${n}.`);
 
 const [cmd, sub, num] = args;

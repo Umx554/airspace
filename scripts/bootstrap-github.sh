@@ -105,7 +105,7 @@ if [ "$DRY" = 0 ]; then
 fi
 while IFS=$'\t' read -r num title due desc; do
   [ -n "$num" ] || continue
-  if printf '%s\n' "$existing_ms" | grep -Fxq -- "$title"; then
+  if grep -Fxq -- "$title" <<<"$existing_ms"; then
     say "  exists: $title"
     continue
   fi

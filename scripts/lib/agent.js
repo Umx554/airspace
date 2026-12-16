@@ -1,15 +1,16 @@
 // Implementation of scripts/agent (the bash wrapper picks Node and prints help).
 // Talks to GitHub only through the `gh` CLI. See AGENTS.md for the protocol.
 
-import { spawnSync, execFile } from 'node:child_process';
+import { spawnSync, execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatPost, sanitizeAgentName } from './msg.js';
 import { enqueue, flush, pendingCount } from './outbox.js';
-import { canClaim, claimWinner, branchName } from './claims.js';
-import { buildEvents, formatDigest, isEmpty, findBusNumber } from './inbox.js';
+import { canClaim, claimWinner, branchName, activeClaims } from './claims.js';
+import { buildEvents, formatDigest, isEmpty, findBusNumber, buildPresence, formatPresence, presenceLine } from './inbox.js';
+import { decideAuto, formatAuto, hookOutput, hookWantsAutoUpdate, issueFromBranch, autoKey, AUTO_MIN_INTERVAL_S, HEARTBEAT_INTERVAL_S } from './auto.js';
 
 const STATUSES = ['todo', 'in-progress', 'blocked', 'review', 'done', 'stale'];
 const GH_ENV = { ...process.env, GH_PROMPT_DISABLED: '1', NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1', CLICOLOR: '0', GH_PAGER: 'cat' };
@@ -17,7 +18,10 @@ const GH_TIMEOUT = Number(process.env.AGENT_GH_TIMEOUT_MS) || 15000;
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 // ---------- small utils ----------
-const out = (s) => process.stdout.write(s + '\n');
+let silent = false; // hooks whose stdout must stay empty (PostToolUse/Stop/SessionEnd)
+const out = (s) => {
+  if (!silent) process.stdout.write(s + '\n');
+};
 const err = (s) => process.stderr.write(s + '\n');
 class Exit extends Error {
   constructor(code, msg) {
@@ -64,7 +68,7 @@ export function isPermanentGhError(stderr) {
 }
 
 // ---------- argument parsing ----------
-const VALUE_FLAGS = new Set(['--force', '--plan', '--if-older-than', '--since', '--pr', '--done', '--remaining', '--test', '--files', '--to', '--limit', '--timeout']);
+const VALUE_FLAGS = new Set(['--force', '--plan', '--if-older-than', '--since', '--pr', '--done', '--remaining', '--test', '--files', '--to', '--limit', '--timeout', '--hook-json', '--interval', '--count', '--issue']);
 export function parseArgs(argv) {
   const pos = [];
   const f = {};
@@ -321,6 +325,7 @@ async function cmdClaim(ctx, pos, f) {
     if (strangers.length && d.ok) err(`note: #${n} is also assigned to ${strangers.map((s) => '@' + s).join(', ')} — check with them.`);
   }
   out(`✅ #${n} is yours (${me}). Branch: ${branch}`);
+  setCurrentIssue(ctx, n, branch);
   if (f.branch) {
     const exists = git(['rev-parse', '--verify', '-q', `refs/heads/${branch}`], { cwd: ctx.root }).ok;
     const g = git(exists ? ['switch', branch] : ['switch', '-c', branch], { cwd: ctx.root });
@@ -370,6 +375,7 @@ async function cmdRelease(ctx, pos) {
   requireRepo(ctx);
   const n = needIssue(pos);
   await post(ctx, n, 'release', `🔓 Released by ${ctx.agent()}${pos[1] ? ': ' + pos.slice(1).join(' ') : ''}`);
+  clearCurrentIssue(ctx, n);
   await edit(ctx, n, ['--remove-assignee', '@me', ...statusArgs('todo')]);
 }
 
@@ -427,6 +433,7 @@ async function cmdHandoff(ctx, pos, f) {
   const text = formatHandoff({ me: ctx.agent(), host: ctx.host, n, state, done: f.done, remaining: f.remaining, test: f.test, files, facts, to: f.to });
   if (!facts.pushed) err(`warning: branch ${facts.branch} is not pushed (git push -u origin ${facts.branch}).`);
   await post(ctx, n, 'handoff', text, { branch: facts.branch, sha: facts.sha, files: files.slice(0, 40), pushed: facts.pushed, ...(f.to ? { to: f.to } : {}) });
+  clearCurrentIssue(ctx, n);
   await edit(ctx, n, ['--remove-assignee', '@me', ...statusArgs('todo')]);
 }
 
@@ -450,11 +457,13 @@ async function cmdMsg(ctx, pos) {
 async function fetchInbox(ctx, since, { board }) {
   const R = ctx.repo;
   const enc = encodeURIComponent;
+  const presenceSince = parseSince(process.env.AGENT_PRESENCE_WINDOW || '2h');
   const calls = {
     issues: ['api', `repos/${R}/issues?state=all&since=${enc(since)}&sort=updated&direction=desc&per_page=100`],
     comments: ['api', `repos/${R}/issues/comments?since=${enc(since)}&sort=updated&direction=desc&per_page=100`],
     runs: ['api', `repos/${R}/actions/runs?status=failure&per_page=20&created=${enc('>=' + since)}`],
     needsOwner: ['api', `repos/${R}/issues?labels=${enc('needs:owner')}&state=open&per_page=30`],
+    presence: ['api', `repos/${R}/issues/comments?since=${enc(presenceSince)}&sort=updated&direction=desc&per_page=100`],
   };
   if (board) calls.board = ['api', `repos/${R}/issues?labels=${enc('status:in-progress')}&state=open&per_page=50`];
   const t = Number(process.env.AGENT_INBOX_TIMEOUT_MS) || 9000;
@@ -467,46 +476,178 @@ async function fetchInbox(ctx, since, { board }) {
     if (v === null) failed.push(k);
     else data[k] = v;
   });
-  return { data, failed, error: res.find((r) => !r.ok)?.stderr };
+  return { data, failed: failed.filter((k) => k !== 'presence'), error: res.find((r) => !r.ok)?.stderr, presenceSince };
+}
+
+const LAST_CHECK = 'agent-last-check';
+const INBOX_CACHE = 'agent-inbox-cache.json';
+const stateFile = (ctx, name) => path.join(ctx.gitDir, name);
+const readJson = (p, fb = null) => parseJson(readFile(p), fb) ?? fb;
+function writeJsonAtomic(p, v) {
+  try {
+    const t = `${p}.${process.pid}.tmp`;
+    fs.writeFileSync(t, JSON.stringify(v));
+    fs.renameSync(t, p);
+  } catch {
+    /* best effort */
+  }
+}
+const envNum = (k, d) => (process.env[k] !== undefined && process.env[k] !== '' && !isNaN(Number(process.env[k])) ? Number(process.env[k]) : d);
+
+function checkDue(ctx, secs) {
+  try {
+    return (Date.now() - fs.statSync(stateFile(ctx, LAST_CHECK)).mtimeMs) / 1000 >= Number(secs);
+  } catch {
+    return true; // never checked
+  }
+}
+const touchLastCheck = (ctx) => writeFile(stateFile(ctx, LAST_CHECK), isoNow() + '\n');
+
+/** Take (and remove) news a background refresh left for the next hook. */
+function takeInboxCache(ctx) {
+  const p = stateFile(ctx, INBOX_CACHE);
+  const t = `${p}.take.${process.pid}`;
+  try {
+    fs.renameSync(p, t);
+  } catch {
+    return null;
+  }
+  const v = readJson(t);
+  try {
+    fs.unlinkSync(t);
+  } catch {
+    /* gone */
+  }
+  return v && v.text ? v : null;
+}
+function putInboxCache(ctx, text) {
+  const p = stateFile(ctx, INBOX_CACHE);
+  const prev = readJson(p);
+  const lines = (prev?.text ? `${prev.text}\n${text}` : text).split('\n');
+  const capped = lines.length > 60 ? [...lines.slice(0, 59), `… ${lines.length - 59} more lines — run: scripts/agent inbox --all --since 2h`] : lines;
+  writeJsonAtomic(p, { ts: isoNow(), text: capped.join('\n') });
+}
+
+/** Start a detached copy of this CLI (hooks must return fast). false = not started. */
+function detach(ctx, args) {
+  if (process.env.AGENT_NO_DETACH === '1' || process.env.AGENT_DETACHED === '1') return false;
+  try {
+    const child = spawn(process.execPath, [path.join(here, 'agent.js'), ...args], {
+      cwd: ctx.root,
+      detached: true,
+      stdio: 'ignore',
+      env: { ...process.env, AGENT_DETACHED: '1' },
+    });
+    child.on('error', () => {});
+    child.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function collectInbox(ctx, f) {
+  if (!ctx.repo) return { error: 'no GitHub `origin` remote yet — team coordination via GitHub Issues is unavailable.' };
+  if (!authOk()) return { error: 'gh is not authenticated — run `gh auth login` to see team updates (see AGENTS.md).' };
+  await flushOutbox(ctx, { quiet: true });
+  const lastSeenFile = stateFile(ctx, 'agent-last-seen');
+  const since = parseSince(f.since) || readFile(lastSeenFile).trim() || parseSince('24h');
+  const until = isoNow();
+  const { data, failed, error, presenceSince } = await fetchInbox(ctx, since, { board: !!f.board });
+  if (failed.includes('issues') && failed.includes('comments')) return { error: `GitHub unreachable (${firstLine(error)}); will retry later.` };
+  const result = buildEvents(data, { me: ctx.agent(), ghUser: ctx.ghUser(), since, busNumber: busNumber(ctx, { lookup: false }) });
+  if (result.busNumber) writeFile(path.join(ctx.commonDir, 'agent-bus-issue'), `${result.busNumber}\n`);
+  // GitHub's `since` is inclusive at 1 s resolution: drop events already shown in the boundary second.
+  const edgeFile = stateFile(ctx, 'agent-last-seen-edge.json');
+  const edge = readJson(edgeFile, {});
+  const key = (e) => `${e.kind}:${e.issue ?? e.name}:${e.ts}:${e.text || e.action || e.sha}`;
+  if (edge.since === since && Array.isArray(edge.keys)) result.events = result.events.filter((e) => !(e.ts === since && edge.keys.includes(key(e))));
+  const titles = new Map();
+  for (const k of ['issues', 'needsOwner', 'board']) for (const i of data[k] || []) titles.set(i.number, i.title);
+  const presence = buildPresence(data.presence || [], { me: ctx.agent(), busNumber: result.busNumber, titles, since: presenceSince });
+  const markSeen = () => {
+    if (!f.noMark && !f.since && !failed.includes('issues') && !failed.includes('comments')) {
+      writeFile(lastSeenFile, until + '\n');
+      writeJsonAtomic(edgeFile, { since: until, keys: result.events.filter((e) => String(e.ts) >= until).map(key) });
+    }
+  };
+  return { since, until, failed, result, presence, pending: pendingCount(ctx.outbox), markSeen };
+}
+
+function renderInbox(ctx, r, f, quiet) {
+  if (quiet && isEmpty(r.result) && !r.pending) return '';
+  let s = formatDigest(r.result, { me: ctx.agent(), repo: ctx.repo, since: r.since, showBoard: !!f.board, all: !!f.all });
+  const pres = formatPresence(r.presence);
+  if (pres) s += `\n${pres}`;
+  if (r.pending) s += `\n⚠ ${r.pending} post(s) waiting in the offline outbox (scripts/agent flush).`;
+  if (r.failed.length) s += `\n(partial: could not fetch ${r.failed.join(', ')})`;
+  return s;
+}
+
+/** Background refresher: fetch news and leave it in the cache for the next hook call. */
+async function inboxRefresh(ctx) {
+  const lock = stateFile(ctx, 'agent-inbox-refresh.lock');
+  try {
+    if (Date.now() - fs.statSync(lock).mtimeMs < 60e3) return;
+    fs.unlinkSync(lock);
+  } catch {
+    /* no lock */
+  }
+  let fd;
+  try {
+    fd = fs.openSync(lock, 'wx');
+  } catch {
+    return; // another refresher is running
+  }
+  try {
+    const r = await collectInbox(ctx, {});
+    if (r.error) return;
+    const text = renderInbox(ctx, r, {}, true);
+    if (text) putInboxCache(ctx, text);
+    r.markSeen();
+  } finally {
+    fs.closeSync(fd);
+    try {
+      fs.unlinkSync(lock);
+    } catch {
+      /* gone */
+    }
+  }
+}
+
+/** PostToolUse (or other) hook: print cached news as hook JSON; start a refresh when due. Never waits on GitHub. */
+async function inboxHook(ctx, f) {
+  const event = typeof f.hookJson === 'string' && f.hookJson ? f.hookJson : 'PostToolUse';
+  const every = f.ifOlderThan !== undefined ? f.ifOlderThan : 300;
+  if (checkDue(ctx, every)) {
+    touchLastCheck(ctx);
+    if (!detach(ctx, ['inbox', '--refresh-cache'])) await inboxRefresh(ctx);
+  }
+  const cached = takeInboxCache(ctx);
+  if (cached) out(hookOutput(event, `📡 Team update (automatic, mid-task) — act on "‼ For you" first:\n${cached.text}`));
 }
 
 async function cmdInbox(ctx, pos, f) {
+  if (f.hookJson) return inboxHook(ctx, f);
+  if (f.refreshCache) return inboxRefresh(ctx);
   const quiet = !!(f.quietEmpty || f.ifOlderThan);
-  const lastSeenFile = path.join(ctx.gitDir, 'agent-last-seen');
-  const lastCheckFile = path.join(ctx.gitDir, 'agent-last-check');
-  if (f.ifOlderThan) {
-    try {
-      if ((Date.now() - fs.statSync(lastCheckFile).mtimeMs) / 1000 < Number(f.ifOlderThan)) return;
-    } catch {
-      /* never checked */
-    }
+  const cached = f.json ? null : takeInboxCache(ctx);
+  if (cached) out(cached.text);
+  if (f.ifOlderThan && !checkDue(ctx, f.ifOlderThan)) return;
+  touchLastCheck(ctx);
+  const r = await collectInbox(ctx, f);
+  if (r.error) {
+    if (f.json) out(JSON.stringify({ ok: false, error: r.error, events: [] }));
+    else if (!quiet) out(`📡 agent inbox: ${r.error}`);
+    return;
   }
-  writeFile(lastCheckFile, isoNow() + '\n');
-  const say = (s) => {
-    if (f.json) out(JSON.stringify({ ok: false, error: s, events: [] }));
-    else if (!quiet) out(`📡 agent inbox: ${s}`);
-  };
-  if (!ctx.repo) return say('no GitHub `origin` remote yet — team coordination via GitHub Issues is unavailable.');
-  if (!authOk()) return say('gh is not authenticated — run `gh auth login` to see team updates (see AGENTS.md).');
-
-  await flushOutbox(ctx, { quiet: true });
-  const since = parseSince(f.since) || readFile(lastSeenFile).trim() || parseSince('24h');
-  const until = isoNow();
-  const { data, failed, error } = await fetchInbox(ctx, since, { board: !!f.board });
-  if (failed.includes('issues') && failed.includes('comments')) return say(`GitHub unreachable (${firstLine(error)}); will retry later.`);
-
-  const result = buildEvents(data, { me: ctx.agent(), ghUser: ctx.ghUser(), since, busNumber: busNumber(ctx, { lookup: false }) });
-  if (result.busNumber) writeFile(path.join(ctx.commonDir, 'agent-bus-issue'), `${result.busNumber}\n`);
-  const pending = pendingCount(ctx.outbox);
   if (f.json) {
-    out(JSON.stringify({ ok: true, repo: ctx.repo, me: ctx.agent(), ghUser: ctx.ghUser(), since, until, partial: failed, outboxPending: pending, ...result }, null, 2));
-  } else if (!(quiet && isEmpty(result) && !pending)) {
-    let s = formatDigest(result, { me: ctx.agent(), repo: ctx.repo, since, showBoard: !!f.board, all: !!f.all });
-    if (pending) s += `\n⚠ ${pending} post(s) waiting in the offline outbox (scripts/agent flush).`;
-    if (failed.length) s += `\n(partial: could not fetch ${failed.join(', ')})`;
-    out(s);
+    out(JSON.stringify({ ok: true, repo: ctx.repo, me: ctx.agent(), ghUser: ctx.ghUser(), since: r.since, until: r.until, partial: r.failed, outboxPending: r.pending, ...r.result, active: r.presence }, null, 2));
+  } else {
+    const s = renderInbox(ctx, r, f, quiet);
+    if (s) out(s);
   }
-  if (!f.noMark && !f.since && !failed.includes('issues') && !failed.includes('comments')) writeFile(lastSeenFile, until + '\n');
+  r.markSeen();
 }
 
 async function cmdSessionStart(ctx, pos, f) {
@@ -519,7 +660,230 @@ async function cmdSessionStart(ctx, pos, f) {
   await cmdInbox(ctx, pos, { ...f, board: true });
   const pending = pendingCount(ctx.outbox);
   if (!ctx.repo || !authOk()) return;
+  const cur = readJson(stateFile(ctx, CURRENT_ISSUE));
   out(`You are agent:${ctx.agent()}. Protocol: AGENTS.md (claim → branch → update → PR "Closes #N"). Pick work: scripts/agent next.${pending ? ` Outbox: ${pending} pending.` : ''}`);
+  out(`Automatic: team news arrives mid-task (≤ every 5 min); your commits/pushes and end-of-turn heartbeats are posted to ${cur?.issue ? `#${cur.issue}` : 'your claimed issue'} for you (AGENTS.md §3).`);
+}
+
+// ---------- automatic status posts (auto-update / heartbeat / session-end) ----------
+const CURRENT_ISSUE = 'agent-current-issue';
+const AUTO_STATE = 'agent-auto-state.json';
+
+function autoLog(ctx, msg) {
+  const p = stateFile(ctx, 'agent-auto.log');
+  try {
+    if (fs.existsSync(p) && fs.statSync(p).size > 64 * 1024) fs.writeFileSync(p, readFile(p).slice(-32 * 1024));
+    fs.appendFileSync(p, `${isoNow()} ${msg}\n`);
+  } catch {
+    /* best effort */
+  }
+}
+
+function autoFacts(ctx, sinceSha) {
+  const g = (a) => git(a, { cwd: ctx.root });
+  const head = g(['rev-parse', '--short', 'HEAD']);
+  if (!head.ok) return { sha: null, commits: [] };
+  const sha = head.stdout.trim();
+  const branch = g(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
+  let base = null;
+  for (const ref of ['origin/HEAD', 'origin/main', 'origin/master']) {
+    if (g(['rev-parse', '--verify', '-q', ref]).ok) {
+      base = ref;
+      break;
+    }
+  }
+  const mb = base ? g(['merge-base', 'HEAD', base]).stdout.trim() : '';
+  const count = (range) => Number(g(['rev-list', '--count', range]).stdout.trim() || 0);
+  const upstream = g(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+  const unpushed = upstream.ok ? count('@{u}..HEAD') : mb ? count(`${mb}..HEAD`) : count('HEAD');
+  const lines = (s) => s.split('\n').filter((l) => l.trim());
+  let range = null;
+  if (sinceSha && g(['merge-base', '--is-ancestor', sinceSha, 'HEAD']).ok) range = `${sinceSha}..HEAD`;
+  else if (mb) range = `${mb}..HEAD`;
+  const log = g(['log', '--format=%h%x09%s', '-n', '20', ...(range ? [range] : ['-n', '1', 'HEAD'])]).stdout;
+  const commits = lines(log).map((l) => {
+    const [h, ...rest] = l.split('\t');
+    return { sha: h, subject: rest.join('\t') };
+  });
+  return {
+    sha,
+    branch,
+    upstream: upstream.ok ? upstream.stdout.trim() : null,
+    unpushed,
+    pushed: upstream.ok && unpushed === 0,
+    branchCommits: mb ? count(`${mb}..HEAD`) : null,
+    filesTouched: mb ? lines(g(['diff', '--name-only', `${mb}..HEAD`]).stdout).length : 0,
+    dirtyCount: lines(g(['status', '--porcelain']).stdout).length,
+    commits,
+  };
+}
+
+function setCurrentIssue(ctx, n, branch) {
+  writeJsonAtomic(stateFile(ctx, CURRENT_ISSUE), { issue: n, branch, ts: isoNow(), source: 'claim' });
+  // The claim itself is a post: start the auto-post clock (first heartbeat after the interval).
+  const p = stateFile(ctx, AUTO_STATE);
+  const all = readJson(p, {});
+  const facts = autoFacts(ctx, null);
+  all[n] = { ...(all[n] || {}), at: Date.now(), ...(facts.sha ? { sha: facts.sha, key: autoKey(facts) } : {}) };
+  writeJsonAtomic(p, all);
+}
+
+function clearCurrentIssue(ctx, n) {
+  const p = stateFile(ctx, CURRENT_ISSUE);
+  const cur = readJson(p);
+  if (cur && (!n || cur.issue === n)) {
+    try {
+      fs.unlinkSync(p);
+    } catch {
+      /* gone */
+    }
+  }
+}
+
+/** Which issue is this agent working on? --issue, then the claim file, then the branch name. */
+function resolveCurrentIssue(ctx, f = {}) {
+  if (f.issue) return issueNumber(f.issue);
+  const branch = git(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: ctx.root }).stdout.trim();
+  const cur = readJson(stateFile(ctx, CURRENT_ISSUE));
+  const feature = /^(issue-\d+|[pg]\d+(\.\d+)?)(-|$)/i.test(branch);
+  if (cur?.issue && (!feature || cur.branch === branch)) return cur.issue;
+  if (!feature || !ctx.repo) return null;
+  let n = issueFromBranch(branch, []);
+  if (!n) {
+    const r = run('gh', ['issue', 'list', '--repo', ctx.repo, '--state', 'open', '--json', 'number,title', '--limit', '300'], { timeout: 10000 });
+    n = r.ok ? issueFromBranch(branch, parseJson(r.stdout, [])) : null;
+  }
+  if (n) writeJsonAtomic(stateFile(ctx, CURRENT_ISSUE), { issue: n, branch, ts: isoNow(), source: 'branch' });
+  return n;
+}
+
+const MODE_OF = { 'auto-update': 'commit', heartbeat: 'heartbeat', 'session-end': 'session-end' };
+
+/** Post an automatic status update if one is due. Returns a short result string. */
+async function autoRun(ctx, mode, f = {}) {
+  const say = (s) => {
+    autoLog(ctx, `${mode} ${s}`);
+    if (!f.quiet) out(`auto (${mode}): ${s}`);
+    return s;
+  };
+  if (!ctx.repo) return say('skip: no GitHub repo');
+  const n = resolveCurrentIssue(ctx, f);
+  if (!n) return say('skip: no current issue (claim one, or work on a p<x>.<y>-… branch)');
+  const lockFile = stateFile(ctx, 'agent-auto.lock');
+  try {
+    if (Date.now() - fs.statSync(lockFile).mtimeMs > 120e3) fs.unlinkSync(lockFile);
+  } catch {
+    /* no lock */
+  }
+  let fd;
+  try {
+    fd = fs.openSync(lockFile, 'wx');
+  } catch {
+    return say(`#${n} skip: another auto post is running`);
+  }
+  try {
+    const p = stateFile(ctx, AUTO_STATE);
+    const all = readJson(p, {});
+    const st = all[n] || {};
+    const facts = autoFacts(ctx, st.sha);
+    const decision = decideAuto({
+      mode, state: st, facts,
+      minInterval: envNum('AGENT_AUTO_MIN_INTERVAL', AUTO_MIN_INTERVAL_S),
+      heartbeatInterval: envNum('AGENT_HEARTBEAT_INTERVAL', HEARTBEAT_INTERVAL_S),
+    });
+    if (!decision.post) return say(`#${n} skip: ${decision.reason}`);
+    // Still mine? Checked when online; offline the post is queued (better late than silent).
+    let stale = false;
+    if (authOk()) {
+      const r = run('gh', ['issue', 'view', String(n), '--repo', ctx.repo, '--json', 'state,comments,labels'], { timeout: 10000 });
+      const v = r.ok ? parseJson(r.stdout) : null;
+      if (v) {
+        const mine = activeClaims(v.comments).some((a) => a.agent === ctx.agent());
+        if (v.state === 'CLOSED' || !mine) {
+          clearCurrentIssue(ctx, n);
+          return say(`#${n} skip: ${v.state === 'CLOSED' ? 'issue is closed' : 'not claimed by me'}`);
+        }
+        stale = (v.labels || []).some((l) => l.name === 'status:stale');
+      }
+    }
+    const text = formatAuto({ mode, n, facts, commits: mode === 'session-end' ? [] : facts.commits, decision });
+    const meta = { auto: mode, branch: facts.branch, sha: facts.sha, pushed: facts.pushed, unpushed: facts.unpushed, commits: facts.commits.length };
+    await post(ctx, n, 'update', text, meta);
+    all[n] = mode === 'session-end' ? { ...st, endKey: autoKey(facts) } : { ...st, key: autoKey(facts), sha: facts.sha, at: Date.now() };
+    writeJsonAtomic(p, all);
+    if (stale) await edit(ctx, n, ['--remove-label', 'status:stale']);
+    return say(`#${n} posted (${decision.reason})`);
+  } finally {
+    fs.closeSync(fd);
+    try {
+      fs.unlinkSync(lockFile);
+    } catch {
+      /* gone */
+    }
+  }
+}
+
+function readHookStdin() {
+  if (process.stdin.isTTY) return null;
+  try {
+    return parseJson(fs.readFileSync(0, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** auto-update | heartbeat | session-end. With --hook: read the hook payload, detach, return at once. */
+async function cmdAuto(ctx, pos, f, cmd) {
+  const mode = MODE_OF[cmd];
+  if (f.hook) {
+    const payload = readHookStdin();
+    if (mode === 'commit' && !hookWantsAutoUpdate(payload)) return;
+    if (detach(ctx, [cmd, ...(f.issue ? ['--issue', String(f.issue)] : []), '--quiet'])) return;
+    f = { ...f, quiet: true };
+    silent = true;
+  }
+  await autoRun(ctx, mode, f);
+}
+
+async function cmdWho(ctx, pos, f) {
+  requireOnline(ctx);
+  const since = parseSince(f.since || '2h');
+  if (!since) die(64, 'usage: scripts/agent who [--since 2h|ISO] [--json]');
+  const R = ctx.repo;
+  const [c, iss] = await Promise.all([
+    runAsync('gh', ['api', `repos/${R}/issues/comments?since=${encodeURIComponent(since)}&sort=updated&direction=desc&per_page=100`]),
+    runAsync('gh', ['api', `repos/${R}/issues?state=open&per_page=100`]),
+  ]);
+  const comments = c.ok ? parseJson(c.stdout) : null;
+  if (!comments) die(1, `cannot read comments: ${firstLine(c.stderr)}`);
+  const titles = new Map((parseJson(iss.stdout, []) || []).map((i) => [i.number, i.title]));
+  const list = buildPresence(comments, { me: ctx.agent(), includeMe: true, since, titles, busNumber: busNumber(ctx, { lookup: false }) });
+  if (f.json) return out(JSON.stringify({ since, me: ctx.agent(), agents: list }, null, 2));
+  if (!list.length) return out(`No agent posts since ${since}.`);
+  out(`Agents active since ${since} (most recent first):`);
+  for (const p of list) out(`  ${presenceLine(p)}${p.agent === ctx.agent() ? '  (you)' : ''}`);
+}
+
+/** Poll loop for terminals and tools without hooks: prints news; --auto-update also posts your commits. */
+async function cmdWatch(ctx, pos, f) {
+  const interval = Math.max(0, Number(f.interval ?? 60));
+  const count = f.count ? Number(f.count) : Infinity;
+  err(`watching ${ctx.repo || '(no repo)'} as agent:${ctx.agent()} every ${interval}s${f.autoUpdate ? ', auto-posting new commits' : ''} (Ctrl-C to stop)`);
+  for (let i = 0; i < count; i++) {
+    try {
+      await cmdInbox(ctx, [], { quietEmpty: true });
+    } catch (e) {
+      err(`watch: inbox failed: ${e.message}`);
+    }
+    if (f.autoUpdate) {
+      try {
+        await autoRun(ctx, 'commit', { quiet: true });
+      } catch (e) {
+        err(`watch: auto-update failed: ${e.message}`);
+      }
+    }
+    if (i + 1 < count) await new Promise((r) => setTimeout(r, interval * 1000));
+  }
 }
 
 function cmdNext(ctx, pos, f) {
@@ -556,6 +920,8 @@ function cmdWhoami(ctx) {
   out(`host:     ${ctx.host}`);
   out(`repo:     ${ctx.repo || '(no origin remote)'}`);
   out(`auth:     ${authOk() ? 'ok' : 'NOT authenticated'}`);
+  const cur = readJson(stateFile(ctx, CURRENT_ISSUE));
+  out(`current:  ${cur?.issue ? `#${cur.issue} (${cur.branch || 'no branch'}, from ${cur.source || 'claim'})` : '(none — auto posts need a claim or a p<x>.<y>-… branch)'}`);
   out(`state:    ${ctx.gitDir} (agent-last-seen), outbox ${ctx.outbox} (${pendingCount(ctx.outbox)} pending)`);
 }
 
@@ -604,8 +970,13 @@ const COMMANDS = {
   whoami: cmdWhoami,
   flush: cmdFlush,
   selftest: cmdSelftest,
+  who: cmdWho,
+  watch: cmdWatch,
+  'auto-update': (ctx, pos, f) => cmdAuto(ctx, pos, f, 'auto-update'),
+  heartbeat: (ctx, pos, f) => cmdAuto(ctx, pos, f, 'heartbeat'),
+  'session-end': (ctx, pos, f) => cmdAuto(ctx, pos, f, 'session-end'),
 };
-const HOOK_COMMANDS = new Set(['inbox', 'session-start']);
+const HOOK_COMMANDS = new Set(['inbox', 'session-start', 'auto-update', 'heartbeat', 'session-end']);
 
 export async function main(argv) {
   const [cmd, ...rest] = argv;
@@ -615,7 +986,7 @@ export async function main(argv) {
     err(`unknown command: ${cmd || '(none)'} — run scripts/agent help`);
     return 64;
   }
-  const hookMode = HOOK_COMMANDS.has(cmd) && (cmd === 'session-start' || f.ifOlderThan || f.hook);
+  const hookMode = HOOK_COMMANDS.has(cmd) && (cmd === 'session-start' || f.ifOlderThan || f.hook || f.hookJson || f.refreshCache || process.env.AGENT_DETACHED === '1');
   try {
     const ctx = makeCtx();
     await fn(ctx, pos, f);

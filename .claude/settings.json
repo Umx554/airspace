@@ -18,8 +18,52 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_TOOL=claude AGENT_INBOX_TIMEOUT_MS=6000 \"$CLAUDE_PROJECT_DIR\"/scripts/agent inbox --if-older-than 600 2>/dev/null || true",
+            "command": "AGENT_TOOL=claude AGENT_INBOX_TIMEOUT_MS=6000 \"$CLAUDE_PROJECT_DIR\"/scripts/agent inbox --if-older-than 300 2>/dev/null || true",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_TOOL=claude \"$CLAUDE_PROJECT_DIR\"/scripts/agent inbox --hook-json PostToolUse --if-older-than 300 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_TOOL=claude \"$CLAUDE_PROJECT_DIR\"/scripts/agent auto-update --hook 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_TOOL=claude \"$CLAUDE_PROJECT_DIR\"/scripts/agent heartbeat --hook 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_TOOL=claude \"$CLAUDE_PROJECT_DIR\"/scripts/agent session-end --hook 2>/dev/null || true",
+            "timeout": 5
           }
         ]
       }

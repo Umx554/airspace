@@ -29,13 +29,24 @@ Talking
   broadcast "msg"               post to the Agent Bus issue (everyone sees it)
   msg <agent-name|@ghuser> "msg"  direct message via the Agent Bus (highlighted in their inbox)
   inbox [--json] [--all] [--board] [--since 24h|ISO] [--if-older-than SECS] [--quiet-empty] [--no-mark]
-                                activity since your last check (<= 40 lines)
+        [--hook-json EVENT]     activity since your last check (<= 40 lines) + who is active now
+                                --hook-json: print cached news as Claude Code hook JSON, refresh in background
+  who [--since 2h] [--json]     active agents: last post, current issue (from post footers)
+  watch [--interval 60] [--auto-update]
+                                poll loop for terminals / tools without hooks: prints news as it arrives
+
+Automatic status (run by Claude Code hooks; other tools run them by hand)
+  auto-update [--issue n]       after commit/push: post new commit subjects, counts, branch, push state
+                                on your current issue (throttled 10 min/issue, deduped by SHA)
+  heartbeat [--issue n]         end of turn: post if new commits, or a keep-alive after 30 min
+  session-end [--issue n]       remind the team of unpushed commits (never pushes)
+                                (--hook: read hook JSON on stdin, return at once, post in background)
 
 Maintenance
   whoami                        agent name, gh user, repo, auth, outbox
   flush                         send posts queued while offline (.git/agent-outbox.jsonl)
   selftest                      offline unit tests + environment checks
-  session-start                 git fetch + inbox + board (used by the Claude Code hook)
+  session-start                 git fetch + inbox + board + active agents (used by the Claude Code hook)
   help                          this text
 
 Identity: $AGENT_NAME, else ./.agent-name (gitignored), else <gh-user>-<tool>.
@@ -85,18 +96,50 @@ esac
 
 # Hook commands must never fail the Claude Code session.
 is_hook=0
+hook_json=0
+older_than=""
+prev=""
+for a in "$@"; do
+  case "$a" in
+    --if-older-than=*) older_than="${a#--if-older-than=}" ;;
+    --hook-json | --hook-json=*) hook_json=1 ;;
+  esac
+  [ "$prev" = "--if-older-than" ] && older_than="$a"
+  prev="$a"
+done
 case "$cmd" in
   session-start) is_hook=1 ;;
-  inbox)
+  inbox | auto-update | heartbeat | session-end)
     for a in "$@"; do
-      case "$a" in --if-older-than* | --hook) is_hook=1 ;; esac
+      case "$a" in --if-older-than* | --hook | --hook-json*) is_hook=1 ;; esac
     done
     ;;
 esac
 
+# Fast paths (no Node start) so per-tool-call hooks cost a few milliseconds.
+if [ "$is_hook" = 1 ] && [ "$cmd" = inbox ] && [ "$hook_json" = 1 ]; then
+  gd="$(git rev-parse --absolute-git-dir 2>/dev/null || true)"
+  [ -z "$gd" ] && exit 0
+  secs="${older_than:-300}"
+  case "$secs" in '' | *[!0-9]*) secs=300 ;; esac
+  if [ ! -s "$gd/agent-inbox-cache.json" ] && [ "$secs" -ge 60 ] && [ -f "$gd/agent-last-check" ] &&
+    [ -n "$(find "$gd/agent-last-check" -mmin "-$((secs / 60))" 2>/dev/null)" ]; then
+    exit 0 # checked recently and nothing waiting
+  fi
+fi
+hook_input=""
+if [ "$is_hook" = 1 ] && [ "$cmd" = auto-update ] && [ ! -t 0 ]; then
+  hook_input="$(cat)"
+  case "$hook_input" in
+    *git*commit* | *git*push* | '') ;;
+    *) exit 0 ;; # not a git commit/push: nothing to post
+  esac
+fi
+
 if ! NODE="$(pick_node)"; then
   if [ "$is_hook" = 1 ]; then
-    echo "📡 agent inbox: Node not found — install mise + Node 24 (see AGENTS.md)."
+    # Plain stdout reaches the model only from SessionStart/UserPromptSubmit-style hooks.
+    case "$cmd" in session-start | inbox) [ "$hook_json" = 0 ] && echo "📡 agent inbox: Node not found — install mise + Node 24 (see AGENTS.md)." ;; esac
     exit 0
   fi
   echo "scripts/agent: Node 24 not found. Install mise (https://mise.jdx.dev) and run: mise install" >&2
@@ -104,7 +147,11 @@ if ! NODE="$(pick_node)"; then
 fi
 
 if [ "$is_hook" = 1 ]; then
-  "$NODE" "$ROOT/scripts/lib/agent.js" "$@" 2>/dev/null
+  if [ "$cmd" = auto-update ] && [ ! -t 0 ]; then
+    printf '%s' "$hook_input" | "$NODE" "$ROOT/scripts/lib/agent.js" "$@" 2>/dev/null
+  else
+    "$NODE" "$ROOT/scripts/lib/agent.js" "$@" 2>/dev/null
+  fi
   exit 0
 fi
 exec "$NODE" "$ROOT/scripts/lib/agent.js" "$@"

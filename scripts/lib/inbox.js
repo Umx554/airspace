@@ -170,3 +170,64 @@ export function formatDigest(result, opts = {}) {
 export function isEmpty(result) {
   return result.events.length === 0;
 }
+
+// ---------- presence ("who is active now") ----------
+const BOT_AGENTS = new Set(['github-actions']);
+
+/**
+ * Active agents from recent agent-msg footers.
+ * comments: REST issue comments (any order). opts: { me, busNumber, titles: Map|object, since }
+ * Returns [{ agent, login, lastTs, lastType, auto, issue, title, posts }] most recent first.
+ * `issue` is the agent's current task: the issue of its latest non-bus post, unless that post
+ * released/handed it off (then null).
+ */
+export function buildPresence(comments, opts = {}) {
+  const { me, busNumber, since } = opts;
+  const titleOf = (n) => (opts.titles instanceof Map ? opts.titles.get(n) : opts.titles?.[n]) || null;
+  const sorted = [...(comments || [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const by = new Map();
+  for (const c of sorted) {
+    if (since && !ge(c.created_at, since)) continue;
+    const meta = parseFooter(c.body);
+    if (!meta || BOT_AGENTS.has(meta.agent) || meta.type === 'activity-log') continue;
+    if (me && meta.agent === me && !opts.includeMe) continue;
+    const issue = num(c.issue_url);
+    const bus = meta.bus || (!!busNumber && issue === busNumber);
+    const p = by.get(meta.agent) || { agent: meta.agent, login: c.user?.login || null, issue: null, title: null, posts: 0 };
+    p.lastTs = c.created_at;
+    p.lastType = meta.type;
+    p.auto = meta.auto || null;
+    p.posts += 1;
+    if (!bus && issue) {
+      const gone = meta.type === 'release' || meta.type === 'handoff';
+      p.issue = gone ? null : issue;
+      p.title = gone ? null : titleOf(issue);
+    }
+    by.set(meta.agent, p);
+  }
+  return [...by.values()].sort((a, b) => String(b.lastTs).localeCompare(String(a.lastTs)));
+}
+
+export function ago(ts, now = Date.now()) {
+  const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`;
+  return `${Math.round(s / 86400)}d ago`;
+}
+
+/** One line per agent: "bob-cursor → #12 P1.2 fingerprint · update (commit) 14m ago". */
+export function presenceLine(p, now = Date.now()) {
+  const where = p.issue ? `#${p.issue}${p.title ? ' ' + short(p.title, 40) : ''}` : 'no task';
+  const what = `${p.lastType}${p.auto ? ` (${p.auto})` : ''}`;
+  return `${p.agent}${p.login ? ` (@${p.login})` : ''} → ${where} · ${what} ${ago(p.lastTs, now)}`;
+}
+
+/** Short "Active now" section (<= max lines + header), or '' when nobody is active. */
+export function formatPresence(list, { max = 6, now = Date.now(), title = 'Active now (last 2h)' } = {}) {
+  if (!list || !list.length) return '';
+  const lines = [`${title}:`];
+  for (const p of list.slice(0, max)) lines.push(`  ${presenceLine(p, now)}`);
+  if (list.length > max) lines.push(`  … ${list.length - max} more — scripts/agent who`);
+  return lines.join('\n');
+}
