@@ -45,7 +45,12 @@ function sharesId(a, b) {
 }
 
 function hasLines(h) {
-  return (h.added?.length ?? 0) > 0 || (h.removed?.length ?? 0) > 0 || (Number(h.oldLen) || 0) > 0;
+  return (
+    (h.added?.length ?? 0) > 0 ||
+    (h.removed?.length ?? 0) > 0 ||
+    (Number(h.oldLen) || 0) > 0 ||
+    (Number(h.newLen) || 0) > 0 // metadata-only hunks (no source lines) still carry newLen
+  );
 }
 
 /**
@@ -112,6 +117,10 @@ export function route(overlap, sessA, sessB) {
   return r;
 }
 
+function fpsOf(hunks, indices) {
+  return [...new Set(indices.map((i) => hunks[i]?.fp).filter((fp) => fp != null))].sort();
+}
+
 function compareOverlaps(x, y) {
   return (
     RANK[y.severity] - RANK[x.severity] ||
@@ -127,6 +136,8 @@ function compareOverlaps(x, y) {
  * at the highest severity found, with the indices of the hunks that produced
  * that severity. Pair order is by session id (a < b); sessions sharing an id
  * never overlap with each other. Cross-file POSSIBLE overlaps carry `pathB`.
+ * `fpsA`/`fpsB` are the sorted, de-duplicated fingerprints of hunksA/hunksB
+ * (what decisions pin to; reconcile reads them).
  * @param {object[]} sessions
  * @param {{medGap?: number}} [opts]
  * @returns {object[]} sorted: severity desc, a, b, path, pathB
@@ -162,6 +173,9 @@ export function findOverlaps(sessions, opts = {}) {
       for (const o of byKey.values()) {
         o.hunksA = [...o.hunksA].sort((x, y) => x - y);
         o.hunksB = [...o.hunksB].sort((x, y) => x - y);
+        // Fingerprints of those hunks, so decisions can be pinned without the hunks themselves.
+        o.fpsA = fpsOf(A.hunks, o.hunksA);
+        o.fpsB = fpsOf(B.hunks, o.hunksB);
         o.route = route(o, A, B);
         out.push(o);
       }

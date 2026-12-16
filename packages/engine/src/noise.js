@@ -100,7 +100,8 @@ export function filterNoise(hunks, { generatedGlobs = [], lockfiles = DEFAULT_LO
   const kept = [];
   const dropped = [];
   for (const h of hunks) {
-    const ws = isWhitespaceOnly(h);
+    // A metadata-only hunk (no source lines, e.g. on the server) keeps the client's ws flag.
+    const ws = h.ws === true || isWhitespaceOnly(h);
     const path = normalisePath(h.path);
     let noise = null;
     if (lockfiles.includes(basename(path))) noise = 'lockfile';

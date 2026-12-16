@@ -153,7 +153,8 @@ function pickOwner(route, sa, sb) {
  *  - OPEN decisions follow their overlap's current fps (re-pin, no event).
  *  - DECIDED decisions whose pinned fps changed → STALE.
  *  - Decisions whose two sessions are both merged/abandoned → CLOSED.
- * Current fps come from the matching overlap's hunks; if the overlap is gone they come from
+ * Current fps come from the matching overlap's `fpsA`/`fpsB` (as set by findOverlaps), or from
+ * `fp` on hunk objects in hunksA/hunksB; if the overlap is gone they come from
  * `fpsBySession[sessionId][path]` (or `fpsBySession[sessionId]` as a flat array) when given,
  * otherwise the side is treated as unchanged.
  * Returns { decisions (sorted by id), events: [{type:'created'|'stale'|'closed', decisionId}] }.
@@ -169,7 +170,9 @@ export function reconcile(existing = [], overlaps = [], sessionsById = {}, fpsBy
     const id = decisionId(o.a, o.b, o.path, 'overlap');
     const swap = String(o.a) > String(o.b);
     const g = groups.get(id) ?? { o, fpsA: [], fpsB: [] };
-    const [fa, fb] = swap ? [hunkFps(o.hunksB), hunkFps(o.hunksA)] : [hunkFps(o.hunksA), hunkFps(o.hunksB)];
+    const oa = o.fpsA ?? hunkFps(o.hunksA);
+    const ob = o.fpsB ?? hunkFps(o.hunksB);
+    const [fa, fb] = swap ? [ob, oa] : [oa, ob];
     g.fpsA.push(...fa);
     g.fpsB.push(...fb);
     groups.set(id, g);
