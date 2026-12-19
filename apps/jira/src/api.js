@@ -14,6 +14,8 @@
 //   POST /admin/revoke           X-Admin-Secret  {token}|{hash}
 //   POST /admin/decide           X-Admin-Secret  {decisionId, choice, note?}
 //   POST /admin/scheduled        X-Admin-Secret  run the scheduled job now
+//   GET  /admin/issue?key=       X-Admin-Secret  issue summary/status/labels/links (live checks)
+//   POST /admin/work-issue       X-Admin-Secret  {summary, projectKey?} → create a Task (demo setup)
 
 import { HttpError, DEFAULTS } from './service.js';
 import { adminOk, bearerOf, safeEqual } from './auth.js';
@@ -71,6 +73,8 @@ export function createRouter({ service, auth, env = {} }) {
     'POST /admin/revoke': (body) => service.revokeToken(body).then((r) => [200, r]),
     'POST /admin/decide': (body) => service.decide(body).then((r) => [200, r]),
     'POST /admin/scheduled': () => service.scheduled().then((r) => [200, r]),
+    'POST /admin/work-issue': (body) => service.createWorkIssue(body).then((r) => [201, r]),
+    'GET /admin/issue': (_b, q) => service.readIssue(q).then((r) => [200, r]),
   };
 
   return async function handle(req) {

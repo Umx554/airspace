@@ -413,3 +413,84 @@ test('dirty syncs do not move lastSyncSha (D34)', async () => {
   const r = await app.call('POST', '/clear', { token, body: { repoId: REPO, branch: s.branch, headSha: sha('e') } });
   assert.deepEqual(r.body.reasons.map((x) => x.code), ['RESYNC']);
 });
+
+test('new Jira keys bump the radar version so cached clients refetch', async () => {
+  let fail = true;
+  const mods = {
+    syncDecisionIssues: async (p) => {
+      if (fail) throw new Error('down');
+      return { issueKeyByDecisionId: Object.fromEntries(p.decisions.map((d) => [d.id, 'AIR-9'])) };
+    },
+    syncBlocksLinks: async () => ({ links: [] }),
+  };
+  const app = await makeApp({ jiraModules: async () => mods, requestJira: async () => ({}) });
+  const token = await app.issue();
+  await twoOverlapping(app, token);
+  const v = (await app.call('GET', '/radar', { token, query: { repo: REPO } })).body.version;
+  fail = false;
+  await app.service.scheduled();
+  const r = await app.call('GET', '/radar', { token, query: { repo: REPO, since: v } });
+  assert.equal(r.body.unchanged, undefined);
+  assert.equal(r.body.decisions[0].jiraKey, 'AIR-9');
+});
+
+test('admin work-issue helper creates a Task through requestJira', async () => {
+  const seen = [];
+  const requestJira = async (path, opts) => {
+    seen.push({ path, opts });
+    if (opts.body.fields.summary === 'fail') return { ok: false, status: 400, json: async () => ({ errors: { summary: 'bad' } }) };
+    return { ok: true, status: 201, json: async () => ({ key: 'AIR-42' }) };
+  };
+  const app = await makeApp({ requestJira });
+  const adm = { 'X-Admin-Secret': [app.env.ADMIN_SECRET] };
+  let r = await app.call('POST', '/admin/work-issue', { headers: adm, body: { summary: 'Add jitter' } });
+  assert.deepEqual([r.status, r.body], [201, { key: 'AIR-42' }]);
+  assert.equal(seen[0].path, '/rest/api/3/issue');
+  assert.equal(seen[0].opts.body.fields.project.key, 'AIR');
+  r = await app.call('POST', '/admin/work-issue', { headers: adm, body: { summary: 'x', projectKey: 'KAN' } });
+  assert.equal(seen[1].opts.body.fields.project.key, 'KAN');
+  r = await app.call('POST', '/admin/work-issue', { headers: adm, body: { summary: 'fail' } });
+  assert.equal(r.status, 502);
+  r = await app.call('POST', '/admin/work-issue', { headers: adm, body: {} });
+  assert.equal(r.status, 400);
+  const noJira = await makeApp();
+  r = await noJira.call('POST', '/admin/work-issue', { headers: { 'X-Admin-Secret': [noJira.env.ADMIN_SECRET] }, body: { summary: 'x' } });
+  assert.equal(r.status, 503);
+  r = await noJira.call('GET', '/admin/issue', { headers: { 'X-Admin-Secret': [noJira.env.ADMIN_SECRET] }, query: { key: 'AIR-1' } });
+  assert.equal(r.status, 503);
+});
+
+test('admin issue reader summarises links in Jira wording', async () => {
+  const requestJira = async (path) => {
+    if (path.includes('AIR-404')) return { ok: false, status: 404, json: async () => ({}) };
+    if (path.includes('AIR-500')) return { ok: false, status: 500, json: async () => { throw new Error('html'); } };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        key: 'AIR-5',
+        fields: {
+          summary: 'Airspace decision',
+          issuetype: { name: 'Task' },
+          status: { name: 'To Do' },
+          labels: ['airspace-decision'],
+          assignee: { accountId: 'acc' },
+          issuelinks: [
+            { type: { outward: 'blocks', inward: 'is blocked by' }, outwardIssue: { key: 'AIR-3' } },
+            { type: { outward: 'relates to', inward: 'relates to' }, inwardIssue: { key: 'AIR-4' } },
+          ],
+        },
+      }),
+    };
+  };
+  const app = await makeApp({ requestJira });
+  const adm = { 'X-Admin-Secret': [app.env.ADMIN_SECRET] };
+  let r = await app.call('GET', '/admin/issue', { headers: adm, query: { key: 'AIR-5' } });
+  assert.deepEqual(r.body, { key: 'AIR-5', summary: 'Airspace decision', type: 'Task', status: 'To Do', labels: ['airspace-decision'], assignee: 'acc', links: ['blocks AIR-3', 'relates to AIR-4'] });
+  r = await app.call('GET', '/admin/issue', { headers: adm, query: { key: 'AIR-404' } });
+  assert.equal(r.status, 404);
+  r = await app.call('GET', '/admin/issue', { headers: adm, query: { key: 'AIR-500' } });
+  assert.equal(r.status, 502);
+  r = await app.call('GET', '/admin/issue', { headers: adm, query: { key: 'bad' } });
+  assert.equal(r.status, 400);
+});

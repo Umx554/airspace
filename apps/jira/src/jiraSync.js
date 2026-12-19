@@ -44,8 +44,8 @@ export function projectKeyFor(repo, sessions, env = process.env) {
  * @returns {Promise<{issues:'skipped'|'synced'|'error'|'none', links:'skipped'|'synced'|'error'|'none', errors:string[]}>}
  */
 export async function syncJira({ mods, requestJira, store, repoId, result, projectKey, codeowners = null, now, force = false }) {
-  const out = { issues: 'none', links: 'none', errors: [] };
-  if (!mods) return { issues: 'skipped', links: 'skipped', errors: [] };
+  const out = { issues: 'none', links: 'none', keysChanged: 0, errors: [] };
+  if (!mods) return { issues: 'skipped', links: 'skipped', keysChanged: 0, errors: [] };
   const { decisions, events, plan, sessionsById } = result;
 
   const missingKey = decisions.some((d) => !d.jiraKey && d.state !== 'CLOSED');
@@ -67,6 +67,7 @@ export async function syncJira({ mods, requestJira, store, repoId, result, proje
       }
       await store.setJiraKeys(keys);
       for (const d of decisions) if (keys[d.id]) d.jiraKey = keys[d.id];
+      out.keysChanged = Object.keys(keys).length;
       out.issues = 'synced';
     } catch (e) {
       out.issues = 'error';

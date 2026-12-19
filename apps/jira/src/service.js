@@ -104,6 +104,8 @@ export function createService({
         force,
       });
     }
+    // New Jira keys are part of the radar: bump so clients holding the old version refetch.
+    if (jira.keysChanged) result.version = await store.bumpRadar(repoId, result.plan, now);
     return { ...result, jira };
   }
 
@@ -336,6 +338,43 @@ export function createService({
     },
 
     listTokens: (query) => store.listClients(query?.repo),
+
+    /** Live checks (test/live): an issue's summary, status, labels, assignee and links. */
+    async readIssue(query) {
+      if (!requestJira) throw new HttpError(503, { error: 'jira unavailable' });
+      const key = query?.key;
+      if (!/^[A-Z][A-Z0-9_]+-\d+$/.test(key ?? '')) throw bad('key required');
+      const res = await requestJira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,status,labels,assignee,issuelinks,issuetype`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new HttpError(res.status === 404 ? 404 : 502, { error: 'jira error', status: res.status });
+      const f = data.fields ?? {};
+      return {
+        key: data.key,
+        summary: f.summary,
+        type: f.issuetype?.name ?? null,
+        status: f.status?.name ?? null,
+        labels: f.labels ?? [],
+        assignee: f.assignee?.accountId ?? null,
+        links: (f.issuelinks ?? []).map((l) =>
+          l.outwardIssue ? `${l.type?.outward} ${l.outwardIssue.key}` : `${l.type?.inward} ${l.inwardIssue?.key}`,
+        ),
+      };
+    },
+
+    /** Demo/setup helper: create a work issue (Task) to attach sessions to (admin only). */
+    async createWorkIssue(body) {
+      if (!requestJira) throw new HttpError(503, { error: 'jira unavailable' });
+      const projectKey = /^[A-Z][A-Z0-9_]+$/.test(body?.projectKey ?? '') ? body.projectKey : (env.AIRSPACE_PROJECT || 'AIR');
+      const summary = str(body?.summary, 200);
+      if (!summary) throw bad('summary required');
+      const res = await requestJira('/rest/api/3/issue', {
+        method: 'POST',
+        body: { fields: { project: { key: projectKey }, issuetype: { name: 'Task' }, summary } },
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new HttpError(502, { error: 'jira error', status: res.status, detail: data?.errors ?? data?.errorMessages ?? null });
+      return { key: data.key };
+    },
 
     /**
      * Scheduled trigger (P3.7): expire idle sessions, purge old data, re-evaluate every repo
