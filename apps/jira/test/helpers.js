@@ -6,6 +6,7 @@ import { createAuth } from '../src/auth.js';
 import { createService } from '../src/service.js';
 import { createRouter } from '../src/api.js';
 import { migrateWith, bindValue } from '../src/sql.js';
+import { createMcpTools } from '../src/mcp.js';
 
 export function toSqlite(q) {
   return q
@@ -61,7 +62,8 @@ export async function makeApp({ now = 1_800_000_000_000, env = {}, jiraModules, 
     requestJira: requestJira ?? null,
     newSalt: () => `salt${++saltN}`.padEnd(32, '0'),
   });
-  const router = createRouter({ service, auth, env: fullEnv });
+  const tools = createMcpTools({ service, store });
+  const router = createRouter({ service, auth, env: fullEnv, tools });
   const call = async (method, path, { body, token, headers = {}, query } = {}) => {
     const h = { ...headers };
     if (token) h.Authorization = [`Bearer ${token}`];
@@ -80,7 +82,7 @@ export async function makeApp({ now = 1_800_000_000_000, env = {}, jiraModules, 
     const r = await call('POST', '/admin/tokens', { body: { label: 'test', ...extra }, headers: { 'x-admin-secret': [fullEnv.ADMIN_SECRET] } });
     return r.body.token;
   };
-  return { exec, store, kvs, auth, service, router, clock, env: fullEnv, call, issue };
+  return { exec, store, kvs, auth, service, tools, router, clock, env: fullEnv, call, issue };
 }
 
 export const sha = (c) => c.repeat(40).slice(0, 40);
