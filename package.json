@@ -5,13 +5,15 @@
   "license": "MIT",
   "workspaces": [
     "packages/engine",
-    "packages/cli"
+    "packages/cli",
+    "apps/jira"
   ],
   "scripts": {
-    "test": "node --test --test-reporter=spec \"packages/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\" \"test/skill/**/*.test.js\"",
+    "test": "node --test --test-reporter=spec \"packages/*/test/**/*.test.js\" \"apps/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\" \"test/skill/**/*.test.js\"",
     "test:engine": "node --test --test-reporter=spec \"packages/engine/test/**/*.test.js\"",
-    "test:coverage": "node --test --test-reporter=spec --experimental-test-coverage \"packages/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\" \"test/skill/**/*.test.js\"",
-    "test:engine:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"packages/engine/src/**\" --test-coverage-lines=90 \"packages/engine/test/**/*.test.js\""
+    "test:coverage": "node --test --test-reporter=spec --experimental-test-coverage \"packages/*/test/**/*.test.js\" \"apps/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\" \"test/skill/**/*.test.js\"",
+    "test:engine:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"packages/engine/src/**\" --test-coverage-lines=90 \"packages/engine/test/**/*.test.js\"",
+    "test:jira:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"apps/jira/src/**\" --test-coverage-lines=90 \"apps/jira/test/**/*.test.js\""
   },
   "engines": {
     "node": ">=22 <25"

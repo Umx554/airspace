@@ -1,0 +1,61 @@
+modules:
+  sql:
+    - key: main
+      engine: mysql
+  webtrigger:
+    - key: airspace-api
+      function: api
+      urlFormat: v2
+      response:
+        type: dynamic
+  scheduledTrigger:
+    - key: airspace-housekeeping
+      function: scheduled
+      interval: fiveMinute
+  # Placeholder kept from spike 0.4 so the site's MCP exposure stays enabled until
+  # Phase 4 replaces it with the real airspace-* tools (D41).
+  rovo:mcp:
+    - key: airspace-spike-mcp
+      name: Airspace MCP
+      tools:
+        - spike-echo
+  action:
+    - key: spike-echo
+      name: Airspace echo
+      function: mcp-echo
+      actionVerb: GET
+      description: >
+        Echo a message back as JSON. Use to test that the Airspace MCP tools are
+        reachable.
+      inputs:
+        message:
+          title: Message
+          type: string
+          required: true
+          description: Any text to echo back.
+  function:
+    - key: api
+      handler: index.api
+    - key: scheduled
+      handler: index.scheduled
+    - key: mcp-echo
+      handler: index.mcpEcho
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  rovo:
+    tag: airspc
+    description: Airspace - early merge-conflict decisions for teams and coding agents.
+    keywords:
+      - airspace
+      - conflicts
+      - merge
+  id: ari:cloud:ecosystem::app/322bfdcd-0c4e-4284-99b9-858c0a6e8b80

@@ -67,6 +67,7 @@ test('the documented git one-liner + conversion rule give the engine\'s old-side
   const net = fs.readFileSync(path.join(repo, 'src', 'net.c'), 'utf8').split('\n');
   net.splice(39, 3, 'int a;', 'int b;', 'int c;', 'int d;', 'int e;'); // replace 40-42 by 5 lines
   net.splice(12, 0, 'int i1;', 'int i2;'); // insert after line 12
+  net[4] = 'int changed5;'; // a one-line change: git prints @@ -5 +5 @@ (no length)
   fs.writeFileSync(path.join(repo, 'src', 'net.c'), net.join('\n'));
   fs.writeFileSync(path.join(repo, 'new.c'), 'int fresh;\n');
   fs.rmSync(path.join(repo, 'old.c'));
@@ -91,6 +92,6 @@ test('the documented git one-liner + conversion rule give the engine\'s old-side
   const mb = git(repo, 'merge-base', 'HEAD', 'origin/main').trim();
   const expected = parseDiff(git(repo, 'diff', '-U0', '--no-color', mb)).map((h) => `${h.oldPath ?? h.path}:${h.oldStart}-${h.oldLen}`);
   assert.deepEqual(out, expected);
-  assert.deepEqual(out.sort(), ['new.c:0-0', 'old.c:1-5', 'src/net.c:12-0', 'src/net.c:40-3']);
+  assert.deepEqual(out.sort(), ['new.c:0-0', 'old.c:1-5', 'src/net.c:12-0', 'src/net.c:40-3', 'src/net.c:5-1']);
   fs.rmSync(tmp, { recursive: true, force: true });
 });

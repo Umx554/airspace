@@ -186,4 +186,16 @@ describe('brief', () => {
     assert.match(t, /HIGH a\.c: same lines as b \[K-2 feat\/b\] lines 11-12 "two"/);
     assert.ok(!t.includes('SECRET'));
   });
+  test('long caller input or labels never push the text over the budget', () => {
+    const L = (n, c) => c.repeat(n);
+    const s = (id) => ({ id, kind: 'agent', label: L(128, 'l'), branch: `feat/${L(250, 'b')}`, issueKey: 'AIR-1', intent: L(280, 'i'), status: 'active', hunks: [h(`src/${L(500, 'p')}`, 1, 3)] });
+    const rd = { sessions: [s('aaaaaaaa1'), s('bbbbbbbb2')], overlaps: [{ a: 'aaaaaaaa1', b: 'bbbbbbbb2', path: `src/${L(500, 'p')}`, severity: 'HIGH' }], decisions: [], plan: { order: [] }, unknown: [] };
+    const many = Array.from({ length: 60 }, (_, i) => `src/dir${i}/file${i}.c`).join(',');
+    for (const max of [80, 120, 300]) {
+      for (const o of [{ sessionId: 'aaaaaaaa1' }, { branch: L(2000, 'x'), paths: many }, { issueKey: L(1000, 'K') }, { paths: [L(600, 'p')] }, {}]) {
+        const r = brief(rd, { ...o, maxTokens: max });
+        assert.ok(r.tokens <= max, `${JSON.stringify(Object.keys(o))} @ ${max}: ${r.tokens} tokens`);
+      }
+    }
+  });
 });
