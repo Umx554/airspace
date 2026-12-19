@@ -1,0 +1,327 @@
+// service.js — App 1's behaviour behind the web trigger and the scheduled trigger (D33, §7, §9.1).
+// No Forge imports here: storage, KVS, Jira and the clock are injected, so all of it is unit-tested.
+
+import { randomBytes } from 'node:crypto';
+import { METADATA_FIELDS, clearanceFor, decide, CHOICES } from '@airspace/engine';
+import { runAnalysis } from './analysis.js';
+import { syncJira, projectKeyFor } from './jiraSync.js';
+
+export const MINUTE = 60_000;
+export const DAY = 24 * 60 * MINUTE;
+export const DEFAULTS = Object.freeze({
+  sessionTtlMs: 30 * MINUTE, // FR12: expire after missed heartbeats (default 30 min)
+  purgeAfterMs: 7 * DAY, // FR12: purge 7 days after a session ended
+  maxHunks: 20_000, // per ingest; far above any real working tree
+});
+
+export class HttpError extends Error {
+  constructor(status, body) {
+    super(body?.error ?? `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+const bad = (msg) => new HttpError(400, { error: msg });
+const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+const SHA_RE = /^[0-9a-f]{4,64}$/i;
+const str = (v, max) => (v == null ? null : String(v).slice(0, max));
+const ISSUE_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
+
+/** Only metadata fields leave the machine (D5); anything else in a hunk is dropped here too. */
+export function sanitizeHunk(h) {
+  if (!h || typeof h !== 'object' || typeof h.path !== 'string' || !h.path || h.path.length > 512) return null;
+  const out = {};
+  for (const k of METADATA_FIELDS) if (h[k] !== undefined && h[k] !== null) out[k] = h[k];
+  out.oldStart = Math.max(0, Math.trunc(Number(out.oldStart) || 0));
+  out.oldLen = Math.max(0, Math.trunc(Number(out.oldLen) || 0));
+  out.newStart = Math.max(0, Math.trunc(Number(out.newStart) || 0));
+  out.newLen = Math.max(0, Math.trunc(Number(out.newLen) || 0));
+  if (out.oldPath != null && (typeof out.oldPath !== 'string' || out.oldPath.length > 512)) delete out.oldPath;
+  if (out.fp != null) out.fp = String(out.fp).slice(0, 64);
+  out.ids = Array.isArray(h.ids) ? h.ids.filter((x) => typeof x === 'string' && x.length <= 64).slice(0, 200) : [];
+  for (const b of ['ws', 'binary', 'rename']) {
+    if (out[b]) out[b] = true;
+    else delete out[b];
+  }
+  return out;
+}
+
+/**
+ * @param {object} deps
+ * @param {object} deps.store createStore()
+ * @param {object} deps.auth createAuth()
+ * @param {() => number} [deps.clock]
+ * @param {object} [deps.env] ADMIN_SECRET, CLEAR_SECRET, UNKNOWN_POLICY, AIRSPACE_PROJECT, SESSION_TTL_MIN
+ * @param {() => Promise<object|null>} [deps.jiraModules]
+ * @param {Function} [deps.requestJira]
+ * @param {() => string} [deps.newSalt]
+ */
+export function createService({
+  store,
+  auth,
+  clock = () => Date.now(),
+  env = {},
+  jiraModules = async () => null,
+  requestJira = null,
+  newSalt = () => randomBytes(16).toString('hex'),
+}) {
+  const ttlMs = Number(env.SESSION_TTL_MIN) > 0 ? Number(env.SESSION_TTL_MIN) * MINUTE : DEFAULTS.sessionTtlMs;
+  const policy = { unknown: String(env.UNKNOWN_POLICY ?? '').toLowerCase() === 'block' ? 'BLOCK' : 'ALLOW' };
+
+  const checkRepoScope = (client, repoId) => {
+    if (client?.repoId && client.repoId !== repoId) throw new HttpError(403, { error: 'token not valid for this repo' });
+  };
+
+  async function analyseAndSync(repoId, now, { bump = 'ifChanged', force = false } = {}) {
+    const result = await runAnalysis(store, repoId, { now, bump, policy });
+    const mods = await jiraModules();
+    let jira = { issues: 'skipped', links: 'skipped', errors: [] };
+    if (mods && requestJira) {
+      const repo = await store.getRepo(repoId);
+      jira = await syncJira({
+        mods,
+        requestJira,
+        store,
+        repoId,
+        result,
+        projectKey: projectKeyFor(repo, Object.values(result.sessionsById), env),
+        now,
+        force,
+      });
+    }
+    return { ...result, jira };
+  }
+
+  /** App 2 sends a Bitbucket full name (`ws/repo`); clients send `host/ws/repo`. */
+  async function resolveRepoId(body) {
+    const given = body?.repoId ?? body?.repo;
+    if (typeof given !== 'string' || !given || given.length > 255) throw bad('repoId required');
+    if (await store.getRepo(given)) return given;
+    const want = given.toLowerCase().replace(/\.git$/, '');
+    const ids = await store.listRepoIds();
+    return ids.find((id) => id.toLowerCase() === want || id.toLowerCase().endsWith(`/${want}`)) ?? given;
+  }
+
+  return {
+    policy,
+
+    async ingest(client, body) {
+      const now = clock();
+      const { repoId, session, seq, prevSeq, full, hunks } = body ?? {};
+      if (typeof repoId !== 'string' || !repoId || repoId.length > 255) throw bad('repoId required');
+      if (!session || typeof session.id !== 'string' || !ID_RE.test(session.id)) throw bad('session.id required');
+      checkRepoScope(client, repoId);
+      const upsert = Array.isArray(hunks?.upsert) ? hunks.upsert : [];
+      const remove = Array.isArray(hunks?.remove) ? hunks.remove : [];
+      if (upsert.length + remove.length > DEFAULTS.maxHunks) throw new HttpError(413, { error: 'too many hunks' });
+
+      await store.ensureRepo(repoId, { salt: newSalt(), now });
+      const prev = await store.getSession(session.id);
+      if (prev && prev.repoId !== repoId) throw bad('session belongs to another repo');
+      const storedSeq = prev && prev.status !== 'expired' ? prev.seq : 0;
+      if (!full && storedSeq !== Number(prevSeq)) throw new HttpError(409, { error: 'resync', expectedSeq: storedSeq });
+
+      const headSha = SHA_RE.test(session.headSha ?? '') ? session.headSha : null;
+      const dirty = !!session.dirty;
+      const stillMerged = prev?.status === 'merged' && prev.headSha === headSha;
+      const s = {
+        id: session.id,
+        repoId,
+        kind: session.kind === 'human' ? 'human' : 'agent',
+        label: str(session.label, 128),
+        accountId: client?.accountId ?? prev?.accountId ?? null,
+        clientHash: client?.hash ?? null,
+        issueKey: ISSUE_RE.test(session.issueKey ?? '') ? session.issueKey : null,
+        branch: str(session.branch, 255),
+        baseBranch: str(session.baseBranch, 255),
+        baseSha: SHA_RE.test(session.baseSha ?? '') ? session.baseSha : null,
+        headSha,
+        // Only a clean sync proves the stored hunks are exactly headSha (D34).
+        lastSyncSha: dirty ? (prev?.lastSyncSha ?? null) : headSha,
+        dirty,
+        intent: str(session.intent ?? '', 280),
+        status: stillMerged ? 'merged' : 'active',
+        seq: Number.isInteger(seq) ? seq : storedSeq + 1,
+        lead: prev?.lead ?? null,
+        startedAt: Number(session.startedAt) || prev?.startedAt || now,
+        mergedAt: stillMerged ? prev.mergedAt : null,
+        lastSync: now,
+        heartbeat: now,
+        createdAt: prev?.createdAt ?? now,
+        expiredAt: null,
+      };
+      await store.upsertSession(s);
+      const clean = upsert.map(sanitizeHunk).filter(Boolean);
+      if (full) await store.replaceHunks(s.id, clean);
+      else {
+        await store.removeHunks(s.id, remove.filter((k) => k && typeof k.path === 'string'));
+        await store.upsertHunks(s.id, clean);
+      }
+      const r = await analyseAndSync(repoId, now, { bump: 'always' });
+      return { ok: true, radarVersion: r.version };
+    },
+
+    async radar(client, query) {
+      const now = clock();
+      const repoId = query?.repo;
+      if (typeof repoId !== 'string' || !repoId || repoId.length > 255) throw bad('repo required');
+      checkRepoScope(client, repoId);
+      const repo = await store.ensureRepo(repoId, { salt: newSalt(), now });
+      let ver = await store.getRadarVer(repoId);
+      if (!ver) ver = { version: await store.bumpRadar(repoId, { order: [], edges: [], cycles: [] }, now), plan: null };
+      const since = query?.since;
+      if (since != null && since !== '' && Number(since) === ver.version) return { unchanged: true, version: ver.version };
+
+      const [sessions, hunks, overlaps, decisions] = await Promise.all([
+        store.listSessions(repoId),
+        store.hunksByActiveSession(repoId),
+        store.listOverlaps(repoId),
+        store.listDecisions(repoId),
+      ]);
+      return {
+        version: ver.version,
+        repo: { id: repo.id, salt: repo.salt },
+        sessions: sessions
+          .filter((s) => s.status !== 'expired')
+          .map((s) => ({
+            id: s.id,
+            kind: s.kind,
+            label: s.label,
+            issueKey: s.issueKey,
+            intent: s.intent,
+            branch: s.branch,
+            baseSha: s.baseSha,
+            headSha: s.headSha,
+            status: s.status,
+            lastSync: s.lastSync,
+            heartbeat: s.heartbeat,
+            hunks: hunks[s.id] ?? [],
+          })),
+        overlaps,
+        decisions: decisions.map((d) => ({
+          id: d.id,
+          a: d.a,
+          b: d.b,
+          path: d.path,
+          reason: d.reason,
+          state: d.state,
+          owner: d.owner ?? null,
+          jiraKey: d.jiraKey ?? null,
+          ...(d.choice ? { choice: d.choice } : {}),
+          ...(d.members ? { members: d.members } : {}),
+        })),
+        plan: { order: ver.plan?.order ?? [] },
+      };
+    },
+
+    async heartbeat(client, body) {
+      const now = clock();
+      const { repoId, sessionId } = body ?? {};
+      if (typeof repoId !== 'string' || !repoId) throw bad('repoId required');
+      checkRepoScope(client, repoId);
+      const s = typeof sessionId === 'string' ? await store.getSession(sessionId) : null;
+      if (!s || s.repoId !== repoId || s.status === 'expired') throw new HttpError(404, { error: 'unknown session' });
+      await store.touchHeartbeat(s.id, now);
+      const ver = await store.getRadarVer(repoId);
+      return { ok: true, radarVersion: ver?.version ?? 0 };
+    },
+
+    /** Exact clearance (§7). Callers: CLI (`airspace clearance`) and App 2's merge check. */
+    async clear(client, body) {
+      const now = clock();
+      const repoId = await resolveRepoId(body);
+      checkRepoScope(client, repoId);
+      const branch = body?.branch;
+      if (typeof branch !== 'string' || !branch) throw bad('branch required');
+      let headSha = typeof body?.headSha === 'string' && SHA_RE.test(body.headSha) ? body.headSha.toLowerCase() : undefined;
+      const { analysis } = await analyseAndSync(repoId, now);
+      const session = analysis.sessions.find((s) => s.branch === branch && s.mergedAt == null && s.abandoned !== true);
+      // App 2 may only know an abbreviated SHA (spike 0.5): expand it from what the client synced.
+      if (session && headSha && headSha.length < 40) {
+        const full = [session.lastSyncSha, session.headSha].find((x) => x && x.toLowerCase().startsWith(headSha));
+        if (full) headSha = full;
+      }
+      const verdict = clearanceFor(analysis, { branch, headSha, policy });
+      await store.saveClearance(repoId, branch, verdict.headSha ?? headSha ?? '', verdict, now);
+      return { ...verdict, repoId, branch, sessionId: session?.id ?? null };
+    },
+
+    /** A branch was merged (CLI post-merge, App 2 on-merge, or admin): closes its decisions, re-plans (FR10). */
+    async merged(client, body) {
+      const now = clock();
+      const repoId = await resolveRepoId(body);
+      checkRepoScope(client, repoId);
+      const sessions = await store.listSessions(repoId);
+      const s = sessions.find(
+        (x) => (body?.sessionId ? x.id === body.sessionId : x.branch === body?.branch) && x.status !== 'merged',
+      );
+      if (!s) throw new HttpError(404, { error: 'unknown session' });
+      await store.markMerged(s.id, now);
+      const r = await analyseAndSync(repoId, now, { bump: 'always' });
+      return { ok: true, sessionId: s.id, radarVersion: r.version };
+    },
+
+    /** Record the owner's choice (admin route now; the Jira UI calls this from P5). */
+    async decide(body, { accountId = null } = {}) {
+      const now = clock();
+      const { decisionId, choice, note } = body ?? {};
+      if (!CHOICES.includes(choice)) throw bad(`choice must be one of ${CHOICES.join(', ')}`);
+      const found = typeof decisionId === 'string' ? await store.getDecision(decisionId) : null;
+      if (!found) throw new HttpError(404, { error: 'unknown decision' });
+      let next;
+      try {
+        next = decide(found.decision, { choice, note: note == null ? undefined : str(note, 1000), now });
+      } catch (e) {
+        throw new HttpError(409, { error: e.message });
+      }
+      if (accountId) next.decidedBy = accountId;
+      await store.saveDecisions(found.repoId, [next], now);
+      const r = await analyseAndSync(found.repoId, now, { bump: 'always', force: true });
+      const d = r.decisions.find((x) => x.id === decisionId);
+      return { ok: true, decision: { id: d.id, state: d.state, choice: d.choice ?? null, jiraKey: d.jiraKey ?? null }, radarVersion: r.version };
+    },
+
+    async issueToken(body, { accountId = null } = {}) {
+      const repoId = body?.repoId ? String(body.repoId).slice(0, 255) : null;
+      const r = await auth.issue({ label: body?.label ?? 'client', repoId, accountId: body?.accountId ?? accountId, now: clock() });
+      return { token: r.token, hash: r.hash, label: r.label, repoId: r.repoId };
+    },
+
+    async revokeToken(body) {
+      const hash = await auth.revoke({ token: body?.token, hash: body?.hash });
+      if (!hash) throw bad('token or hash required');
+      return { revoked: hash };
+    },
+
+    listTokens: (query) => store.listClients(query?.repo),
+
+    /**
+     * Scheduled trigger (P3.7): expire idle sessions, purge old data, re-evaluate every repo
+     * (re-ask/escalate STALE decisions, retry failed Jira syncs).
+     */
+    async scheduled({ budgetMs = 40_000 } = {}) {
+      const t0 = clock();
+      const now = t0;
+      const expired = await store.expireSessions(now - ttlMs, now);
+      const purged = await store.purgeSessions(now - DEFAULTS.purgeAfterMs);
+      const oldDecisions = await store.closedDecisionIdsBefore(now - DEFAULTS.purgeAfterMs);
+      await store.deleteDecisions(oldDecisions);
+      await store.purgeClearances(now - DEFAULTS.purgeAfterMs);
+      const touched = new Set([...expired, ...purged].map((x) => x.repoId));
+      const repos = await store.listRepoIds();
+      const evaluated = [];
+      const errors = [];
+      for (const repoId of repos) {
+        if (clock() - t0 > budgetMs) break;
+        try {
+          const r = await analyseAndSync(repoId, now, { bump: touched.has(repoId) ? 'always' : 'ifChanged' });
+          evaluated.push({ repoId, events: r.events.length, version: r.version });
+        } catch (e) {
+          errors.push(`${repoId}: ${e?.message ?? e}`);
+        }
+      }
+      return { expired: expired.length, purged: purged.length, purgedDecisions: oldDecisions.length, evaluated, errors };
+    },
+  };
+}

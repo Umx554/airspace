@@ -5,7 +5,8 @@
   "license": "MIT",
   "workspaces": [
     "packages/engine",
-    "packages/cli"
+    "packages/cli",
+    "apps/jira"
   ],
   "scripts": {
     "test": "node --test --test-reporter=spec \"packages/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\"",
