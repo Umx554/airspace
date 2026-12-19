@@ -24,13 +24,8 @@ function context() {
     jiraModules: loadJiraModules,
     requestJira: createRequestJira(),
   });
-  ctx = {
-    store,
-    auth,
-    service,
-    router: createRouter({ service, auth, env: process.env }),
-    tools: createMcpTools({ service, store }),
-  };
+  const tools = createMcpTools({ service, store });
+  ctx = { store, auth, service, tools, router: createRouter({ service, auth, env: process.env, tools }) };
   return ctx;
 }
 

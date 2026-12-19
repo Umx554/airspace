@@ -294,3 +294,19 @@ test('brief: issue, paths and maxTokens; budget holds on a large radar', async (
   assert.ok((await call('airspace-brief', { maxTokens: '' })).length > 0, 'overview');
   assert.ok((await call('airspace-brief', { branch: 'feat-1' })).length > 0, 'someone else’s branch');
 });
+
+test('POST /admin/mcp runs a tool as an account (admin secret only)', async () => {
+  const app = await makeApp();
+  const admin = { 'x-admin-secret': [app.env.ADMIN_SECRET] };
+  let r = await app.call('POST', '/admin/mcp', { body: { tool: 'airspace-declare', accountId: ALICE, inputs: { repo: REPO, branch: 'feat-a' } } });
+  assert.equal(r.status, 403);
+  r = await app.call('POST', '/admin/mcp', { headers: admin, body: { tool: 'airspace-declare', accountId: ALICE, inputs: { repo: REPO, branch: 'feat-a' } } });
+  assert.equal(r.status, 200);
+  assert.equal(JSON.parse(r.body.out).sessionId, mcpSessionId(ALICE, REPO, 'feat-a'));
+  r = await app.call('POST', '/admin/mcp', { headers: admin, body: { tool: 'airspace-brief', accountId: ALICE } });
+  assert.equal(typeof r.body.out, 'string');
+  r = await app.call('POST', '/admin/mcp', { headers: admin, body: { tool: 'constructor', accountId: ALICE } });
+  assert.equal(r.status, 404);
+  r = await app.call('POST', '/admin/mcp', { headers: admin, body: { tool: 'airspace-brief' } });
+  assert.equal(r.status, 400);
+});
