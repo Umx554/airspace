@@ -116,11 +116,15 @@ export function isInWorkTree(dir, root, commonGitDir) {
   return inRoot && !inGit;
 }
 
-/** Lines a user can add to a hook by hand (portable: needs `airspace` on PATH). */
+/**
+ * Line a user can add to a hook by hand. It finds the per-repo wrapper through git, so it
+ * holds no machine path (safe in committed hook dirs) and needs no global install.
+ */
 export function manualHookLine(name) {
+  const w = 'w="$(git rev-parse --git-common-dir)/airspace/bin/airspace"; [ -x "$w" ] &&';
   return name === 'pre-push'
-    ? 'command -v airspace >/dev/null && airspace hook-git pre-push "$@"   # see packages/cli/README.md (stdin)'
-    : `command -v airspace >/dev/null && airspace hook-git ${name} "$@" </dev/null >/dev/null 2>&1 || true`;
+    ? `${w} "$w" hook-git pre-push "$@"   # needs git's stdin: put it first, or see packages/cli/README.md`
+    : `${w} "$w" hook-git ${name} "$@" </dev/null >/dev/null 2>&1 || true`;
 }
 
 /**

@@ -161,7 +161,13 @@ async function cmdInit({ flags, io }) {
       io.out(`Git hooks: ${r.changed.length ? `installed ${r.changed.join(', ')}` : 'already installed'}  (${where})`);
     }
     for (const sk of r.skipped) {
-      io.err(`Warning: did not touch the ${sk.name} hook (${sk.why}). To enable it, add this line to ${path.join(where, sk.name)}:\n    ${manualHookLine(sk.name)}`);
+      const shell = !/ script$/.test(sk.why);
+      io.err(
+        `Warning: did not touch the ${sk.name} hook (${sk.why}). To enable it, ` +
+          (shell
+            ? `add this line to ${path.join(where, sk.name)}:\n    ${manualHookLine(sk.name)}`
+            : `have it run $(git rev-parse --git-common-dir)/airspace/bin/airspace hook-git ${sk.name} <its arguments>, passing on git's stdin. As a shell line:\n    ${manualHookLine(sk.name)}`),
+      );
     }
   }
   if (!flags['no-claude']) {

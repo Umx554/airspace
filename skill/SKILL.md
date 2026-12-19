@@ -19,7 +19,7 @@ Only metadata leaves your machine: paths, line numbers, hashes, your one-line in
 
 1. **Start of task, once per branch.** You must be on a work branch, not `main`. Name it after the Jira issue (`feat/AIR-12-retry-jitter`). Then run:
    `airspace intent "<what you change and why, one line>" --issue AIR-12`
-2. **Look before you plan:** `airspace status` lists the others in this repo, overlaps with you, open decisions and your place in the merge plan.
+2. **Look before you plan:** `airspace brief` gives what matters to your branch in ≤ 300 tokens: overlaps, open decisions, your place in the merge plan (`--paths a,b` for the files you plan to touch). A new Claude Code session gets it automatically when something is nearby. `airspace status` shows the whole radar.
 3. **While editing,** a hook may add one or two lines starting with `Airspace:` before a Read or Edit. Act on them (see "Acting on signals").
 4. **Before opening a PR or merging,** push first (the pre-push hook syncs the exact pushed commit), then run `airspace clearance`.
 

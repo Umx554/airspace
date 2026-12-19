@@ -170,7 +170,28 @@ test('init respects core.hooksPath; never writes machine paths into committed ho
   assert.equal(r2.code, 0, r2.err);
   assert.ok(!fs.existsSync(path.join(repo, '.githooks')));
   assert.match(r2.err, /did not touch the pre-push hook \(hooks directory is in the work tree \(committed\)\)/);
-  assert.match(r2.err, /command -v airspace >\/dev\/null && airspace hook-git post-commit/);
+  assert.match(r2.err, /git rev-parse --git-common-dir\)\/airspace\/bin\/airspace"; \[ -x "\$w" \] && "\$w" hook-git post-commit/);
+  assert.ok(!r2.err.includes(repo), 'the suggested line holds no machine path');
+});
+
+test('the line init suggests for a committed hooks dir works when pasted (real push)', { skip }, async (t) => {
+  const { m, url } = await startMock();
+  t.after(() => m.close());
+  const o = makeOrigin();
+  const repo = o.clone('hugo', 'feat/AIR-5-husky');
+  sh(repo, ['config', 'core.hooksPath', '.githooks']);
+  const env = { AIRSPACE_CONFIG_DIR: tmpDir(), AIRSPACE_KIND: 'agent' };
+  const r = await cli(['init', '--server', url, '--token-stdin', '--no-claude', '--repo-id', 'local/origin'], { cwd: repo, env, stdin: 'tok-alpha-123456' });
+  assert.equal(r.code, 0, r.err);
+  const line = r.err.match(/add this line to \S+pre-push:\n {4}(.+)/)[1];
+  fs.mkdirSync(path.join(repo, '.githooks'));
+  fs.writeFileSync(path.join(repo, '.githooks', 'pre-push'), `#!/bin/sh\n${line}\n`, { mode: 0o755 });
+  const sha = sh(repo, ['rev-parse', 'HEAD']);
+  const { execFile } = await import('node:child_process');
+  await new Promise((res, rej) =>
+    execFile('git', ['push', '-q', 'origin', 'HEAD'], { cwd: repo, env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: '1' } }, (e, _o, err) => (e ? rej(new Error(err)) : res())),
+  );
+  assert.ok(m.requests.some((q) => q.route === '/ingest' && JSON.parse(q.body).session.headSha === sha && !JSON.parse(q.body).session.dirty), 'clean sync of the pushed sha');
 });
 
 test('init leaves a Python hook alone (git push keeps working) and warns', { skip }, async () => {

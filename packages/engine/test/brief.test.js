@@ -199,3 +199,30 @@ describe('brief', () => {
     }
   });
 });
+
+describe('brief: review follow-ups', () => {
+  test('a top line longer than the budget is shortened, not dropped into "+1 more"', () => {
+    const deep = `services/payments/internal/${'very-long-directory-name/'.repeat(6)}retry/backoff_policy.c`;
+    const rd = {
+      sessions: [s('me', { hunks: [h(deep, 10, 5)] }), s('bob', { label: 'bob-codex', hunks: [h(deep, 12, 2)] })],
+      overlaps: [
+        { a: 'me', b: 'bob', path: deep, severity: 'HIGH' },
+        { a: 'me', b: 'bob', path: 'b.c', severity: 'LOW' },
+      ],
+      decisions: [{ id: 'd', a: 'me', b: 'bob', path: deep, reason: 'overlap', state: 'OPEN', owner: null, jiraKey: 'AIR-14' }],
+      plan: { order: [] },
+    };
+    for (const maxTokens of [80, 100, 150]) {
+      const r = brief(rd, { sessionId: 'me', maxTokens });
+      const lines = r.text.split('\n');
+      assert.ok(r.tokens <= maxTokens, `${r.tokens} > ${maxTokens}`);
+      assert.match(lines[1], /^- HIGH services\/…\/retry\/backoff_policy\.c: same lines as bob-codex/, `budget ${maxTokens}`);
+    }
+    // Room for the whole line: unchanged.
+    assert.ok(brief(rd, { sessionId: 'me', maxTokens: 300 }).text.includes(deep));
+  });
+
+  test('refs/remotes/<remote>/ branches are normalised like App 1 does', () => {
+    assert.equal(brief(radar(), { branch: 'refs/remotes/upstream/feat/AIR-7-retry' }).subject[0], 'alice');
+  });
+});
