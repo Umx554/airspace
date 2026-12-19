@@ -12,34 +12,211 @@ modules:
     - key: airspace-housekeeping
       function: scheduled
       interval: fiveMinute
-  # Placeholder kept from spike 0.4 so the site's MCP exposure stays enabled until
-  # Phase 4 replaces it with the real airspace-* tools (D41).
-  rovo:mcp:
-    - key: airspace-spike-mcp
-      name: Airspace MCP
-      tools:
-        - spike-echo
-  action:
-    - key: spike-echo
-      name: Airspace echo
-      function: mcp-echo
-      actionVerb: GET
-      description: >
-        Echo a message back as JSON. Use to test that the Airspace MCP tools are
-        reachable.
-      inputs:
-        message:
-          title: Message
-          type: string
-          required: true
-          description: Any text to echo back.
   function:
     - key: api
       handler: index.api
     - key: scheduled
       handler: index.scheduled
-    - key: mcp-echo
-      handler: index.mcpEcho
+    - key: mcpDeclare
+      handler: index.mcpDeclare
+    - key: mcpBrief
+      handler: index.mcpBrief
+    - key: mcpCheck
+      handler: index.mcpCheck
+    - key: mcpClearance
+      handler: index.mcpClearance
+    - key: mcpReport
+      handler: index.mcpReport
+  rovo:mcp:
+    - key: airspace-spike-mcp
+      name: Airspace MCP
+      tools:
+        - airspace-declare
+        - airspace-brief
+        - airspace-check
+        - airspace-clearance
+        - airspace-report
+  action:
+    - key: airspace-declare
+      name: Airspace declare
+      function: mcpDeclare
+      actionVerb: UPDATE
+      description: >
+        Start or update your Airspace session for a work branch: issue key and a one-line intent. Call once at the start of a coding task. Returns your sessionId and a first briefing (who else works nearby, open decisions).
+      inputs:
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: "Origin URL as host/owner/name in lower case, e.g. bitbucket.org/acme/shop. Optional when the site has one repo."
+        branch:
+          title: Branch
+          type: string
+          required: true
+          description: "Your work branch, e.g. feat/AIR-12-retry-jitter. Not the base branch."
+        issueKey:
+          title: Jira issue
+          type: string
+          required: false
+          description: "Jira issue key of the task, e.g. AIR-12."
+        intent:
+          title: Intent
+          type: string
+          required: false
+          description: "One line, for humans - what you change and why (max 280 chars)."
+        label:
+          title: Label
+          type: string
+          required: false
+          description: "Short name shown to others, e.g. claude-billing."
+        baseBranch:
+          title: Base branch
+          type: string
+          required: false
+          description: "Branch you will merge into (default main)."
+        headSha:
+          title: Head commit
+          type: string
+          required: false
+          description: "Current commit SHA of your branch, if any."
+    - key: airspace-brief
+      name: Airspace brief
+      function: mcpBrief
+      actionVerb: GET
+      description: >
+        Briefing of at most 300 tokens: who else is changing the same files or lines, open decisions, decided instructions and your merge position. For a session, branch, Jira issue, paths, or the whole repo.
+      inputs:
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: "Origin URL as host/owner/name in lower case, e.g. bitbucket.org/acme/shop. Optional when the site has one repo."
+        sessionId:
+          title: Session id
+          type: string
+          required: false
+          description: "The sessionId returned by airspace-declare."
+        branch:
+          title: Branch
+          type: string
+          required: false
+          description: "Branch to brief on (yours when you declared it)."
+        issueKey:
+          title: Jira issue
+          type: string
+          required: false
+          description: "Brief on every session of this Jira issue."
+        paths:
+          title: Paths
+          type: string
+          required: false
+          description: "Comma-separated files or directories to focus on."
+        maxTokens:
+          title: Max tokens
+          type: integer
+          required: false
+          description: "Token budget, 30 to 300 (default 300)."
+    - key: airspace-check
+      name: Airspace check
+      function: mcpCheck
+      actionVerb: GET
+      description: >
+        Before editing: given comma-separated paths, returns overlaps (HIGH same lines, MED within 10 lines, POSSIBLE interaction) and other sessions' line ranges, intents and open decisions in those paths.
+      inputs:
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: "Origin URL as host/owner/name in lower case, e.g. bitbucket.org/acme/shop. Optional when the site has one repo."
+        paths:
+          title: Paths
+          type: string
+          required: true
+          description: "Comma-separated files or directories you plan to touch."
+        sessionId:
+          title: Session id
+          type: string
+          required: false
+          description: "The sessionId returned by airspace-declare."
+        branch:
+          title: Branch
+          type: string
+          required: false
+          description: "Your branch, if you have no sessionId."
+    - key: airspace-clearance
+      name: Airspace clearance
+      function: mcpClearance
+      actionVerb: GET
+      description: >
+        Before opening a PR or merging: exact merge verdict for a branch - CLEARED, BLOCKED (with reasons: re-sync needed, undecided decision, merge order) or UNKNOWN.
+      inputs:
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: "Origin URL as host/owner/name in lower case, e.g. bitbucket.org/acme/shop. Optional when the site has one repo."
+        branch:
+          title: Branch
+          type: string
+          required: false
+          description: "Branch to check (or give sessionId)."
+        sessionId:
+          title: Session id
+          type: string
+          required: false
+          description: "The sessionId returned by airspace-declare."
+        headSha:
+          title: Head commit
+          type: string
+          required: false
+          description: "Commit SHA to be merged (default: the last reported one)."
+    - key: airspace-report
+      name: Airspace report
+      function: mcpReport
+      actionVerb: UPDATE
+      description: >
+        Report your branch's changed line ranges (metadata only, never code) as path:start-len;... with old-side numbers from git diff -U0 against the merge base. Replaces the previous report and keeps the session alive.
+      inputs:
+        repo:
+          title: Repository
+          type: string
+          required: false
+          description: "Origin URL as host/owner/name in lower case, e.g. bitbucket.org/acme/shop. Optional when the site has one repo."
+        sessionId:
+          title: Session id
+          type: string
+          required: false
+          description: "The sessionId returned by airspace-declare."
+        branch:
+          title: Branch
+          type: string
+          required: false
+          description: "Your branch, if you have no sessionId."
+        hunks:
+          title: Hunks
+          type: string
+          required: true
+          description: "Every change vs the merge base, e.g. src/net.c:40-3;src/net.c:12-0 (old start-length; empty string for none)."
+        headSha:
+          title: Head commit
+          type: string
+          required: false
+          description: "Commit SHA these hunks are; omit or set dirty when uncommitted."
+        dirty:
+          title: Uncommitted
+          type: boolean
+          required: false
+          description: "True when the hunks include uncommitted changes."
+        intent:
+          title: Intent
+          type: string
+          required: false
+          description: "Updated one-line intent, if it changed."
+        ids:
+          title: Identifier hashes
+          type: string
+          required: false
+          description: "Optional salted identifier hashes per hunk - path:start=h1,h2;... (16 hex chars each)."
 permissions:
   scopes:
     - storage:app

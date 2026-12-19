@@ -1,8 +1,7 @@
 // index.js — Forge entry points for App 1 (manifest.yml `function` handlers).
 //   api       — web trigger `airspace-api` (CLI ↔ app, App 2 → /clear)
 //   scheduled — scheduledTrigger: expiry, 7-day purge, re-evaluation (P3.7)
-//   mcpEcho   — placeholder rovo:mcp tool so the MCP exposure set up in spike 0.4 survives
-//               until Phase 4 adds the real tools (D41)
+//   mcp*      — rovo:mcp tools airspace-declare/brief/check/clearance/report (§9.2, D46)
 import { kvs } from '@forge/kvs';
 import { forgeExec, migrateForge } from './sql.js';
 import { createStore } from './store.js';
@@ -11,6 +10,7 @@ import { createService } from './service.js';
 import { createRouter } from './api.js';
 import { createRequestJira } from './jiraClient.js';
 import { loadJiraModules } from './jiraSync.js';
+import { createMcpTools } from './mcp.js';
 
 let ctx = null;
 function context() {
@@ -24,7 +24,13 @@ function context() {
     jiraModules: loadJiraModules,
     requestJira: createRequestJira(),
   });
-  ctx = { store, auth, service, router: createRouter({ service, auth, env: process.env }) };
+  ctx = {
+    store,
+    auth,
+    service,
+    router: createRouter({ service, auth, env: process.env }),
+    tools: createMcpTools({ service, store }),
+  };
   return ctx;
 }
 
@@ -45,6 +51,18 @@ export async function scheduled() {
   return r;
 }
 
-export async function mcpEcho(payload) {
-  return { echoed: String(payload?.message ?? ''), app: 'airspace' };
+async function tool(name, payload, invocation) {
+  try {
+    await migrateForge();
+  } catch (e) {
+    console.error('migration failed', e?.code ?? '', e?.message ?? e);
+    return '{"error":"unavailable, retry in a few seconds"}';
+  }
+  return context().tools[name](payload, invocation);
 }
+
+export const mcpDeclare = (payload, invocation) => tool('airspace-declare', payload, invocation);
+export const mcpBrief = (payload, invocation) => tool('airspace-brief', payload, invocation);
+export const mcpCheck = (payload, invocation) => tool('airspace-check', payload, invocation);
+export const mcpClearance = (payload, invocation) => tool('airspace-clearance', payload, invocation);
+export const mcpReport = (payload, invocation) => tool('airspace-report', payload, invocation);
