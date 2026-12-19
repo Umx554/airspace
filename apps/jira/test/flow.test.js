@@ -218,6 +218,12 @@ test('clearance: RESYNC/DECISION/ORDER → decide → merge → CLEARED; App 2 s
   // Plan heuristic (fewer changed lines first) puts B before A until the owner decides.
   assert.deepEqual(r.body.reasons.map((x) => x.code), ['DECISION', 'ORDER']);
   assert.equal(r.body.sessionId, A);
+  // D60: reasons carry what App 2's merge-check message shows.
+  assert.equal(r.body.reasons[0].path, 'src/billing.js');
+  assert.equal(r.body.reasons[0].state, 'OPEN');
+  assert.ok('jiraKey' in r.body.reasons[0]);
+  assert.equal(r.body.reasons[1].branch, 'feat-b');
+  assert.equal(r.body.reasons[1].issueKey, 'AIR-2');
 
   r = await app.call('POST', '/clear', { token, body: { repoId: REPO, branch: 'feat-a', headSha: sha('9') } });
   assert.deepEqual(r.body.reasons.map((x) => x.code), ['RESYNC', 'DECISION', 'ORDER']);

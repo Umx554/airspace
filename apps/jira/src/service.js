@@ -29,6 +29,25 @@ const ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 const HASH16_RE = /^[0-9a-f]{16}$/;
 const FP_RE = /^[0-9a-f]{1,64}$/;
 
+/**
+ * Add what a merge-check message needs to each clearance reason (D60): a DECISION reason gets the
+ * decision's Jira key, path and state; an ORDER reason gets the other session's branch and issue key.
+ * Additive only: `code`, `message` and `ref` are unchanged.
+ */
+export function enrichReasons(reasons = [], { decisions = [], sessionsById = {} } = {}) {
+  return reasons.map((r) => {
+    if (r.code === 'DECISION') {
+      const d = decisions.find((x) => x.id === r.ref);
+      return d ? { ...r, jiraKey: d.jiraKey ?? null, path: d.path ?? null, state: d.state } : r;
+    }
+    if (r.code === 'ORDER') {
+      const s = sessionsById[r.ref];
+      return s ? { ...r, branch: s.branch ?? null, issueKey: s.issueKey ?? null } : r;
+    }
+    return r;
+  });
+}
+
 /** Repo ids are compared case-insensitively: stored lowercase (D41). */
 export const normRepoId = (id) => (typeof id === 'string' ? id.trim().toLowerCase() : id);
 /** Branch names from git, Bitbucket or a remote ref compare equal: refs/heads/x, origin/x, x. */
@@ -273,7 +292,8 @@ export function createService({
       const branch = normBranch(body?.branch);
       if (typeof branch !== 'string' || !branch) throw bad('branch required');
       let headSha = typeof body?.headSha === 'string' && SHA_RE.test(body.headSha) ? body.headSha.toLowerCase() : undefined;
-      const { analysis } = await analyseAndSync(repoId, now);
+      const run = await analyseAndSync(repoId, now);
+      const { analysis } = run;
       const live = analysis.sessions.filter((s) => s.mergedAt == null && s.abandoned !== true);
       // By (normalised) branch name; else by the pushed commit (App 2 knows the remote branch only).
       const session =
@@ -289,6 +309,7 @@ export function createService({
       const verdict = session
         ? clearanceFor(analysis, { sessionId: session.id, headSha, policy })
         : clearanceFor(analysis, { headSha, policy }); // no session → UNKNOWN (policy decides)
+      verdict.reasons = enrichReasons(verdict.reasons, run);
       await store.saveClearance(repoId, branch, verdict.headSha ?? headSha ?? '', verdict, now);
       return { ...verdict, repoId, branch, sessionId: session?.id ?? null };
     },
