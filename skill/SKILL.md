@@ -33,8 +33,8 @@ All inputs are plain strings. `repo` is the origin URL, lower case and without s
 2. **Before editing files:** call `airspace-check` with `repo`, `sessionId` and `paths` (comma-separated files or directories you plan to touch). Call `airspace-brief` with `repo` and `sessionId` for the whole picture (it is ≤ 300 tokens).
 3. **After each meaningful batch of edits** (and at least every 20 minutes, which keeps the session alive), call `airspace-report` with `repo`, `sessionId`, `headSha` and `hunks`. `hunks` lists **every** change of your branch against the merge base, as `path:start-len;path:start-len`, where start and length are the **old-side** numbers from `git diff -U0`. Get them with:
    `git diff -U0 --no-color $(git merge-base HEAD origin/main) | grep -E '^(--- |\+\+\+ |@@)'`
-   The path is the one after `--- a/`. For a new file (`--- /dev/null`), take the one after `+++ b/`. So `@@ -40,3 +40,5 @@` under `--- a/src/net.c` gives `src/net.c:40-3`, and `@@ -12,0 +13,4 @@` (a pure insertion) gives `src/net.c:12-0`. Report the full list each time: it replaces the previous one. After committing, report again with the new `headSha` so clearance can check it.
-4. **Before opening a PR or merging:** push, report with the pushed `headSha`, then call `airspace-clearance` with `repo` and `branch`.
+   The path is the one after `--- a/`. For a new file (`--- /dev/null`), take the one after `+++ b/`. So `@@ -40,3 +40,5 @@` under `--- a/src/net.c` gives `src/net.c:40-3`, `@@ -12,0 +13,4 @@` (a pure insertion) gives `src/net.c:12-0`, and `@@ -7 +7 @@` (no length means 1) gives `src/net.c:7-1`. Report the full list each time: it replaces the previous one. A report with `headSha` counts as exactly that commit, so send `headSha` only when everything is committed (`git status --porcelain` is empty). While you have uncommitted edits, report without it. After committing, report again with the new `headSha` so clearance can check it.
+4. **Before opening a PR or merging:** commit everything, push, report with the pushed `headSha`, then call `airspace-clearance` with `repo` and `branch`.
 
 ## Acting on signals
 
