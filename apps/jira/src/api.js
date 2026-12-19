@@ -16,6 +16,8 @@
 //   POST /admin/scheduled        X-Admin-Secret  run the scheduled job now
 //   GET  /admin/issue?key=       X-Admin-Secret  issue summary/status/labels/links (live checks)
 //   POST /admin/work-issue       X-Admin-Secret  {summary, projectKey?} → create a Task (demo setup)
+//   POST /admin/mcp              X-Admin-Secret  {tool, accountId, inputs} → run an MCP tool handler
+//                                                 as that account (live checks of the deployed tools)
 
 import { HttpError, DEFAULTS } from './service.js';
 import { adminOk, bearerOf, safeEqual } from './auth.js';
@@ -55,10 +57,10 @@ function routeOf(req) {
 const unauthorized = () => respond(401, { error: 'unauthorized' }, { 'WWW-Authenticate': ['Bearer'] });
 
 /**
- * @param {{service:object, auth:object, env?:object}} deps
+ * @param {{service:object, auth:object, env?:object, tools?:object}} deps  tools = createMcpTools()
  * @returns {(req:object) => Promise<object>}
  */
-export function createRouter({ service, auth, env = {} }) {
+export function createRouter({ service, auth, env = {}, tools = null }) {
   const clientRoutes = {
     'POST /ingest': (c, body) => service.ingest(c, body),
     'GET /radar': (c, _b, q) => service.radar(c, q),
@@ -75,6 +77,13 @@ export function createRouter({ service, auth, env = {} }) {
     'POST /admin/scheduled': () => service.scheduled().then((r) => [200, r]),
     'POST /admin/work-issue': (body) => service.createWorkIssue(body).then((r) => [201, r]),
     'GET /admin/issue': (_b, q) => service.readIssue(q).then((r) => [200, r]),
+    'POST /admin/mcp': async (body) => {
+      const fn = tools && typeof body?.tool === 'string' && Object.hasOwn(tools, body.tool) ? tools[body.tool] : null;
+      if (!fn) return [404, { error: 'unknown tool' }];
+      if (typeof body.accountId !== 'string' || !body.accountId) return [400, { error: 'accountId required' }];
+      const out = await fn({ ...(body.inputs ?? {}), context: { cloudId: 'admin', moduleKey: body.tool } }, { principal: { accountId: body.accountId } });
+      return [200, { tool: body.tool, out }];
+    },
   };
 
   return async function handle(req) {
