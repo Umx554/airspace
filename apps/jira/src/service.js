@@ -150,6 +150,10 @@ export function createService({
       if (prev?.clientHash && client?.hash && prev.clientHash !== client.hash && (await auth.isLive(prev.clientHash))) {
         throw new HttpError(403, { error: 'forbidden' });
       }
+      // MCP sessions (no token, owned by an accountId) are not writable with a bearer token,
+      // and CLI sessions are not writable over MCP (#70, D47).
+      if (prev && !prev.clientHash && prev.accountId && client?.hash) throw new HttpError(403, { error: 'forbidden' });
+      if (prev?.clientHash && client?.mcp) throw new HttpError(403, { error: 'forbidden' });
       const storedSeq = prev && prev.status !== 'expired' ? prev.seq : 0;
       if (!full && storedSeq !== Number(prevSeq)) throw new HttpError(409, { error: 'resync', expectedSeq: storedSeq });
 

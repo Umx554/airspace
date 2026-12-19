@@ -57,7 +57,7 @@ export function parseHunks(hunks, ids = '') {
   for (const part of String(ids ?? '').split(';').map((x) => x.trim()).filter(Boolean)) {
     const eq = part.lastIndexOf('=');
     if (eq < 0) throw new ToolError(`ids: "${part}" is not path:start=hash,hash`);
-    const key = part.slice(0, eq).trim();
+    const key = part.slice(0, eq).trim().replace(/^\.\//, '');
     const list = splitList(part.slice(eq + 1)).map((x) => x.toLowerCase());
     if (!/^.+:\d+$/.test(key)) throw new ToolError(`ids: "${key}" is not path:start`);
     if (!list.every((x) => HASH16_RE.test(x))) throw new ToolError(`ids: hashes must be 16 hex chars (in "${part}")`);
@@ -78,7 +78,10 @@ export function parseHunks(hunks, ids = '') {
     const key = `${path}:${oldStart}`;
     if (seen.has(key)) continue; // a repeated hunk is reported once
     seen.add(key);
-    out.push({ path, oldStart, oldLen, newStart: oldStart, newLen: Math.max(oldLen, 1), ids: idMap.get(key) ?? [] });
+    // No source reaches us, so the fingerprint stands for the range itself: an identical
+    // re-report keeps it, a changed range changes it, and pinned decisions go STALE (#70).
+    const fp = createHash('sha256').update(`mcp\u0000${path}\u0000${oldStart}\u0000${oldLen}`).digest('hex').slice(0, 16);
+    out.push({ path, oldStart, oldLen, newStart: oldStart, newLen: Math.max(oldLen, 1), fp, ids: idMap.get(key) ?? [] });
     if (out.length > MAX_REPORT_HUNKS) throw new ToolError(`hunks: at most ${MAX_REPORT_HUNKS}`);
   }
   for (const k of idMap.keys()) if (!seen.has(k)) throw new ToolError(`ids: no hunk ${k} in hunks`);
@@ -114,7 +117,7 @@ export function createMcpTools({ service, store }) {
   const clientOf = (accountId) => ({ mcp: true, accountId, hash: null, repoId: null, label: 'mcp' });
 
   /** The repo the caller means: given (as id or URL), else the only one on the site. */
-  async function repoFor(given, { create = false } = {}) {
+  async function repoFor(given, { create = false, newRepo = false } = {}) {
     const ids = await store.listRepoIds();
     const want = normRepoInput(given);
     if (!want) {
@@ -126,7 +129,10 @@ export function createMcpTools({ service, store }) {
     if (suffix) return suffix;
     if (create) {
       if (want.length > 255 || !/^[a-z0-9._~/-]+$/.test(want)) throw new ToolError('repo: use the origin URL as host/owner/name');
-      return want;
+      // The first repo is created freely; another one only on purpose, so a typo can't
+      // add a repo and break the one-repo default for everyone (#70).
+      if (!ids.length || newRepo) return want;
+      throw new ToolError(`unknown repo ${want}; this site has ${ids.slice(0, 10).join(', ')}. Use one of those, or pass newRepo: true to add it`);
     }
     throw new ToolError(`unknown repo ${want}; call airspace-declare first`);
   }
@@ -137,7 +143,9 @@ export function createMcpTools({ service, store }) {
     if (!id) throw new ToolError('sessionId or branch required');
     const s = await store.getSession(id);
     if (!s || s.repoId !== repoId) throw new ToolError(`unknown session ${id}; call airspace-declare first`);
-    if (write && s.accountId !== accountId) throw new ToolError('this session belongs to someone else');
+    if (write && (s.accountId !== accountId || s.clientHash || !String(s.id).startsWith('mcp-'))) {
+      throw new ToolError(s.clientHash ? 'this is a CLI session; it is updated by its own client' : 'this session belongs to someone else');
+    }
     return s;
   }
 
@@ -166,16 +174,21 @@ export function createMcpTools({ service, store }) {
     async 'airspace-declare'(p, accountId) {
       const branch = normBranch(optStr(p.branch, 'branch'));
       if (!branch) throw new ToolError('branch required');
-      const repoId = await repoFor(p.repo, { create: true });
+      const repoId = await repoFor(p.repo, { create: true, newRepo: p.newRepo === true || p.newRepo === 'true' });
       const issueKey = optStr(p.issueKey, 'issueKey', 32)?.toUpperCase() ?? null;
       if (issueKey && !ISSUE_RE.test(issueKey)) throw new ToolError('issueKey must look like AIR-12');
       const intent = optStr(p.intent, 'intent', 280) ?? '';
-      const baseBranch = normBranch(optStr(p.baseBranch, 'baseBranch') ?? 'main');
-      if (branch === baseBranch) throw new ToolError(`branch is the base branch ${baseBranch}: work on a branch first`);
+      const givenBase = optStr(p.baseBranch, 'baseBranch');
       const headSha = optStr(p.headSha, 'headSha', 64);
       if (headSha && !SHA_RE.test(headSha)) throw new ToolError('headSha must be a hex commit SHA');
       const id = mcpSessionId(accountId, repoId, branch);
-      const prev = await store.getSession(id);
+      // A report can land between our read and write (409 resync): read again, once (#70).
+      let r;
+      let prev;
+      for (let attempt = 0; ; attempt++) {
+      prev = await store.getSession(id);
+      const baseBranch = normBranch(givenBase ?? prev?.baseBranch ?? 'main');
+      if (branch === baseBranch) throw new ToolError(`branch is the base branch ${baseBranch}: work on a branch first`);
       const live = prev && prev.status !== 'expired';
       const session = {
         id,
@@ -194,7 +207,13 @@ export function createMcpTools({ service, store }) {
       const body = live
         ? { repoId, session, seq: prev.seq + 1, prevSeq: prev.seq, full: false, hunks: { upsert: [], remove: [] } }
         : { repoId, session, seq: 1, prevSeq: 0, full: true, hunks: { upsert: [], remove: [] } };
-      const r = await service.ingest(clientOf(accountId), body);
+      try {
+        r = await service.ingest(clientOf(accountId), body);
+        break;
+      } catch (e) {
+        if (attempt || !(e instanceof HttpError) || e.status !== 409) throw e;
+      }
+      }
       const b = await briefText(repoId, { sessionId: id });
       return json({ sessionId: id, repo: repoId, branch, status: prev ? 'updated' : 'declared', radarVersion: r.radarVersion, brief: b.text });
     },
