@@ -117,3 +117,6 @@ mise exec node@24 -- forge logs -e production --since 15m   # or -e development
 The `[echo] arg0=` and `arg1=` lines give the exact payload and context (accountId, cloudId, inputs).
 
 If the site list is still empty with production tools enabled: confirm you are a site/org admin, confirm Rovo is active, and wait a few minutes after toggling, then retry. Report back which environment's toggles were on.
+
+## 2026-12-19: app id handed to App 1
+The registered app id `322bfdcd-0c4e-4284-99b9-858c0a6e8b80` (with its MCP exposure on the dev site) is now used by App 1 (`apps/jira`, D42). This folder keeps its own copy of the spike for reference; its manifest id is a placeholder so it cannot be deployed over App 1 by accident.
