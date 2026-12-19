@@ -6,7 +6,8 @@
   "workspaces": [
     "packages/engine",
     "packages/cli",
-    "apps/jira"
+    "apps/jira",
+    "apps/bitbucket-check"
   ],
   "scripts": {
     "test": "node --test --test-reporter=spec \"packages/*/test/**/*.test.js\" \"apps/*/test/**/*.test.js\" \"test/scripts/**/*.test.js\"",
