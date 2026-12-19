@@ -95,3 +95,39 @@ test('the documented git one-liner + conversion rule give the engine\'s old-side
   assert.deepEqual(out.sort(), ['new.c:0-0', 'old.c:1-5', 'src/net.c:12-0', 'src/net.c:40-3', 'src/net.c:5-1']);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
+
+/** Tool → input names from apps/jira/manifest.yml (`action:` entries), read by indentation. */
+function manifestInputs(text) {
+  const tools = {};
+  let tool = null;
+  let inInputs = false;
+  for (const line of text.split('\n')) {
+    const k = line.match(/^ {4}- key: (airspace-[a-z]+)$/);
+    if (k) {
+      tool = k[1];
+      tools[tool] = new Set();
+      inInputs = false;
+      continue;
+    }
+    if (!tool) continue;
+    if (/^ {6}inputs:\s*$/.test(line)) inInputs = true;
+    else if (/^ {0,6}\S/.test(line)) inInputs = /^ {8}/.test(line) && inInputs;
+    const input = inInputs && line.match(/^ {8}([A-Za-z]+):\s*$/);
+    if (input) tools[tool].add(input[1]);
+  }
+  return tools;
+}
+
+test('every input the skill names for a tool exists in the App 1 manifest', (t) => {
+  const file = path.join(ROOT, 'apps', 'jira', 'manifest.yml');
+  const tools = fs.existsSync(file) ? manifestInputs(fs.readFileSync(file, 'utf8')) : {};
+  if (!tools['airspace-report']) return t.skip('MCP tools not in the manifest on this branch yet (P4.1, PR #64)');
+  const mcp = SKILL.slice(SKILL.indexOf('## MCP path'), SKILL.indexOf('## Acting on signals'));
+  const named = [...mcp.matchAll(/`(airspace-[a-z]+)` with ((?:`[A-Za-z]+`(?:, | and )?)+)/g)];
+  assert.ok(named.length >= 5, 'each step names its inputs');
+  for (const [, tool, list] of named) {
+    for (const [, input] of list.matchAll(/`([A-Za-z]+)`/g)) assert.ok(tools[tool]?.has(input), `${tool} takes ${input}`);
+  }
+  for (const tool of ['airspace-brief', 'airspace-check', 'airspace-clearance', 'airspace-report']) assert.ok(tools[tool].has('branch'), `${tool} takes branch`);
+  assert.ok(tools['airspace-report'].has('dirty') && tools['airspace-report'].has('intent'));
+});
