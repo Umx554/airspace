@@ -96,10 +96,31 @@ export function diffText(cwd, from, to) {
   return git(cwd, [...DIFF_FLAGS, from, ...(to ? [to] : []), '--']);
 }
 
-/** Untracked, not ignored files (relative to the repo root). */
-export function untrackedFiles(root) {
-  const out = git(root, ['ls-files', '-z', '--others', '--exclude-standard']);
-  return out.split('\0').filter(Boolean);
+/**
+ * Working tree vs `from`, as git would see it if every change were staged: a
+ * throw-away copy of the index gets intent-to-add entries for untracked files
+ * (`git add -A -N`), so new files appear and moves are detected as renames even
+ * when they were never `git mv`ed. The real index is untouched and no blobs are
+ * written. Files over `bigFileBytes` are diffed as binary (positions only).
+ */
+export function diffWorktree(root, from, { tmpDir, bigFileBytes = 2 * 1024 * 1024 } = {}) {
+  const dir = tmpDir ?? path.join(gitDir(root), 'airspace');
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, `index.${process.pid}.tmp`);
+  const real = path.resolve(root, trimOut(git(root, ['rev-parse', '--git-path', 'index'])));
+  try {
+    if (fs.existsSync(real)) fs.copyFileSync(real, tmp);
+    const env = { GIT_INDEX_FILE: tmp };
+    git(root, ['add', '-A', '-N', '--', '.'], { env });
+    return git(root, ['-c', `core.bigFileThreshold=${bigFileBytes}`, ...DIFF_FLAGS, from, '--'], { env });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+/** Git dir shared by all worktrees (hooks, the CLI wrapper), absolute. */
+export function commonDir(cwd) {
+  return path.resolve(cwd, trimOut(git(cwd, ['rev-parse', '--git-common-dir'])));
 }
 
 export function isDirty(root) {
@@ -168,10 +189,13 @@ export function findGitDirFast(start) {
 }
 
 /**
- * Normalise a remote URL to a stable repo id: `host/owner/name` (lower-case
- * host, no scheme, user, port or `.git`).
+ * Normalise a remote URL to a stable repo id: `host/owner/name`, all lower-case
+ * (Bitbucket and GitHub slugs are case-insensitive, and App 2 must rebuild the
+ * same string from a Bitbucket event: `bitbucket.org/<workspace>/<repo_slug>`),
+ * without scheme, user, port or `.git`. Local paths / file:// remotes have no
+ * stable name and return null (callers fall back to the root commit).
  *   https://user@bitbucket.org/ws/repo.git → bitbucket.org/ws/repo
- *   git@github.com:Owner/Repo.git          → github.com/Owner/Repo
+ *   git@github.com:Owner/Repo.git          → github.com/owner/repo
  */
 export function repoIdFromUrl(url) {
   if (!url) return null;
@@ -179,6 +203,7 @@ export function repoIdFromUrl(url) {
   let host;
   let rest;
   const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(s); // git@host:owner/name
+  if (/^file:\/\//i.test(s)) return null;
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
     s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
     const slash = s.indexOf('/');
@@ -188,9 +213,9 @@ export function repoIdFromUrl(url) {
     host = scp[1];
     rest = scp[2];
   } else {
-    return `local/${path.basename(s).replace(/\.git$/, '')}`;
+    return null; // a local path
   }
   rest = rest.replace(/\/+$/, '').replace(/\.git$/, '').replace(/^\/+/, '');
   if (!host || !rest) return null;
-  return `${host.toLowerCase()}/${rest}`;
+  return `${host}/${rest}`.toLowerCase();
 }

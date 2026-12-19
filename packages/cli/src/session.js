@@ -20,13 +20,20 @@ export function detectKind(env = process.env) {
   return detectAgent(env) ? 'agent' : 'human';
 }
 
-/** Jira issue key in a branch name (feature/AIR-12-retry → AIR-12), else null. */
-const NOT_PROJECTS = new Set(['RELEASE', 'HOTFIX', 'FEATURE', 'FEAT', 'BUGFIX', 'FIX', 'CHORE', 'VERSION', 'RC', 'V', 'WIP', 'TMP']);
-export function issueFromBranch(branch) {
+/**
+ * Jira issue key in a branch name, else null. Branch names are full of things that look
+ * like keys (`fix/utf-8-decoding`, `chore/node-24-upgrade`), so a candidate counts only if
+ * its project is one of the site's `projectKeys` (from the radar, when the server sends
+ * them) or, without that list, if it is written in upper case (`feat/AIR-12-retry`).
+ */
+const NOT_PROJECTS = new Set(['RELEASE', 'HOTFIX', 'FEATURE', 'FEAT', 'BUGFIX', 'FIX', 'CHORE', 'VERSION', 'RC', 'V', 'WIP', 'TMP', 'UTF', 'NODE', 'PY', 'ES', 'ISO']);
+export function issueFromBranch(branch, { projectKeys } = {}) {
+  const known = Array.isArray(projectKeys) && projectKeys.length ? new Set(projectKeys.map((k) => String(k).toUpperCase())) : null;
   const re = /(?:^|[^A-Za-z0-9])([A-Za-z][A-Za-z0-9]{0,9})-(\d+)(?![0-9])/g;
   for (let m = re.exec(branch || ''); m; m = re.exec(branch || '')) {
     const project = m[1].toUpperCase();
-    if (!NOT_PROJECTS.has(project)) return `${project}-${m[2]}`;
+    if (known ? !known.has(project) : NOT_PROJECTS.has(project) || m[1] !== project) continue;
+    return `${project}-${m[2]}`;
   }
   return null;
 }
@@ -66,7 +73,7 @@ export function ownSessionIds(gitDirPath) {
  * Create or update the session for `branch`. Unknown fields are kept; `id` and
  * `startedAt` never change once set.
  */
-export function upsertSession(gitDirPath, branch, patch = {}, { now = Date.now(), env = process.env, gitUser = null } = {}) {
+export function upsertSession(gitDirPath, branch, patch = {}, { now = Date.now(), env = process.env, gitUser = null, projectKeys } = {}) {
   const all = readSessions(gitDirPath);
   const prev = all.sessions[branch];
   const kind = patch.kind ?? prev?.kind ?? detectKind(env);
@@ -80,8 +87,13 @@ export function upsertSession(gitDirPath, branch, patch = {}, { now = Date.now()
     branch,
     kind,
     label: patch.label ?? prev?.label ?? defaultLabel(kind, env, gitUser),
-    issueKey: patch.issueKey !== undefined ? patch.issueKey : (prev?.issueKey ?? issueFromBranch(branch)),
+    // An explicit --issue sticks; a key guessed from the branch is re-guessed (the site's
+    // project keys may have arrived with the radar since).
+    issueKey:
+      patch.issueKey !== undefined ? patch.issueKey : prev?.issueKeyExplicit ? prev.issueKey : issueFromBranch(branch, { projectKeys }),
+    issueKeyExplicit: patch.issueKey !== undefined ? true : (prev?.issueKeyExplicit ?? false),
     intent,
+    remoteBranch: patch.remoteBranch ?? prev?.remoteBranch ?? null,
     startedAt: prev?.startedAt ?? now,
     updatedAt: now,
   };
@@ -103,6 +115,9 @@ export function sessionPayload(session, { baseSha, headSha, dirty, baseBranch })
     issueKey: session.issueKey ?? null,
     intent: session.intent ?? '',
     branch: session.branch,
+    // Only when a push went to a differently named remote branch (`git push origin HEAD:other`):
+    // App 2's /clear asks with the remote name. Omitted otherwise (optional field, D33).
+    ...(session.remoteBranch && session.remoteBranch !== session.branch ? { remoteBranch: session.remoteBranch } : {}),
     baseBranch,
     baseSha: baseSha ?? null,
     headSha: headSha ?? null,

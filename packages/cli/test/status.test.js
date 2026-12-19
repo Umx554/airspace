@@ -44,7 +44,7 @@ test('renderStatus snapshot: you, overlaps (local engine), others, unknown, deci
       "",
       "Overlaps with you (2):",
       "  HIGH     src/engine.c  🤖 bob-cursor (PAY-14 \"Rewrite retry backoff with exponential caps and a…\") lines 200–340 · decision",
-      "  POSSIBLE src/util.py ↔ config.yaml  👤 Dana (no issue) lines 2 · nudge",
+      "  POSSIBLE src/util.py ↔ config.yaml  👤 Dana (no issue) line 2 · nudge",
       "",
       "Others active (2):",
       "  👤 Dana  dana/config  no issue  1 file · seen 1h ago",
@@ -96,7 +96,7 @@ test('airspace status end to end: shows the other clone and the overlap', { skip
   const r = await cli(['status'], { cwd: a, env: envA });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /You: 🤖 alice-claude on feat\/AIR-1-a · AIR-1 "retry jitter"/);
-  assert.match(r.out, /HIGH {5}src\/engine\.c {2}👤 Bob \(AIR-2 "retry caps"\) lines 11 · decision/);
+  assert.match(r.out, /HIGH {5}src\/engine\.c {2}👤 Bob \(AIR-2 "retry caps"\) line 11 · decision/);
   assert.match(r.out, /Decisions \(1\):\n {2}OPEN/);
   const j = JSON.parse((await cli(['status', '--json', '--cached'], { cwd: a, env: envA })).out);
   assert.equal(j.radar.sessions.length, 2);

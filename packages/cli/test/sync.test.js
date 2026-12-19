@@ -6,7 +6,7 @@ import path from 'node:path';
 import { HAS_GIT, makeOrigin, cli, tmpDir, startMock, sh, write, read, editLines, reqs, initClone, cleanEnv } from './helpers.js';
 import { sync } from '../src/sync.js';
 import { issueFromBranch, normaliseIssueKey, detectKind, defaultLabel, upsertSession, readSessions } from '../src/session.js';
-import { hunkDelta, hunkKey, untrackedHunks } from '../src/hunks.js';
+import { hunkDelta, hunkKey, collectHunks } from '../src/hunks.js';
 import { METADATA_FIELDS } from '@airspace/engine';
 
 const skip = !HAS_GIT && 'git not installed';
@@ -25,10 +25,17 @@ async function setup(t, { branch = 'feat/AIR-7-retry', name = 'alice' } = {}) {
 
 test('issue keys: from branch names, validated when given', () => {
   assert.equal(issueFromBranch('feat/AIR-7-retry'), 'AIR-7');
-  assert.equal(issueFromBranch('air-12_fix'), 'AIR-12');
   assert.equal(issueFromBranch('PAY-14'), 'PAY-14');
   assert.equal(issueFromBranch('main'), null);
   assert.equal(issueFromBranch('release-2026'), null);
+  // Look-alikes are not keys: lower case needs the site's project list, which also filters.
+  assert.equal(issueFromBranch('fix/utf-8-decoding'), null);
+  assert.equal(issueFromBranch('chore/node-24-upgrade'), null);
+  assert.equal(issueFromBranch('chore/NODE-24-upgrade'), null);
+  assert.equal(issueFromBranch('air-12_fix'), null);
+  assert.equal(issueFromBranch('air-12_fix', { projectKeys: ['AIR', 'PAY'] }), 'AIR-12');
+  assert.equal(issueFromBranch('fix/UTF-8', { projectKeys: ['AIR'] }), null);
+  assert.equal(issueFromBranch('x/FOO-1-then-AIR-2', { projectKeys: ['AIR'] }), 'AIR-2');
   assert.equal(normaliseIssueKey('air-3'), 'AIR-3');
   assert.equal(normaliseIssueKey(''), null);
   assert.throws(() => normaliseIssueKey('not a key'), /Not a Jira issue key/);
@@ -74,14 +81,24 @@ test('hunkDelta: upserts new/changed, removes vanished, keyed by path+oldStart',
   assert.equal(hunkKey(h1), 'a.c\u00001');
 });
 
-test('untrackedHunks: new text files as added hunks, binary flagged', () => {
-  const root = tmpDir();
-  write(root, 'n.txt', 'a\nb\n');
-  fs.writeFileSync(path.join(root, 'bin.dat'), Buffer.from([1, 0, 2]));
-  const hs = untrackedHunks(root, ['n.txt', 'bin.dat', 'missing.txt']);
-  assert.deepEqual(hs[0], { path: 'n.txt', oldStart: 0, oldLen: 0, newStart: 1, newLen: 2, added: ['a', 'b'], removed: [] });
-  assert.equal(hs[1].binary, true);
-  assert.equal(hs.length, 2);
+test('collectHunks: an un-staged mv is a rename, untracked files are new files, the index is untouched', { skip }, () => {
+  const o = makeOrigin();
+  const repo = o.clone('erin', 'feat/AIR-5-move');
+  const base = sh(repo, ['rev-parse', 'HEAD']);
+  fs.renameSync(path.join(repo, 'src/util.py'), path.join(repo, 'src/retry_util.py')); // plain mv, no git mv
+  editLines(repo, 'src/retry_util.py', 2, 2, ['    return attempts * 3']);
+  write(repo, 'notes/new.txt', 'a\nb\n');
+  fs.writeFileSync(path.join(repo, 'blob.dat'), Buffer.from([1, 0, 2]));
+  const before = sh(repo, ['status', '--porcelain']);
+  const { meta } = collectHunks({ root: repo, mergeBaseSha: base, salt: 's' });
+  const byPath = Object.fromEntries(meta.map((h) => [h.path, h]));
+  assert.deepEqual(Object.keys(byPath).sort(), ['blob.dat', 'notes/new.txt', 'src/retry_util.py']);
+  const mv = byPath['src/retry_util.py'];
+  assert.deepEqual([mv.oldPath, mv.rename, mv.oldStart, mv.oldLen], ['src/util.py', true, 2, 1], 'one changed line, not a whole-file delete + add');
+  assert.deepEqual([byPath['notes/new.txt'].oldStart, byPath['notes/new.txt'].newLen], [0, 2]);
+  assert.equal(byPath['blob.dat'].binary, true);
+  assert.equal(sh(repo, ['status', '--porcelain']), before, 'real index unchanged');
+  assert.ok(!fs.readdirSync(path.join(repo, '.git', 'airspace')).some((f) => f.startsWith('index.')), 'temp index removed');
 });
 
 test('intent creates the session and sends a correct session payload', { skip }, async (t) => {
@@ -214,10 +231,18 @@ test('pre-push hook syncs exactly the pushed SHA (clean), even with a dirty tree
   await cli(['sync', '--force'], { cwd: repo, env });
   assert.equal(reqs(m, '/ingest').at(-1).json.session.dirty, true);
   assert.equal(JSON.parse((await cli(['clearance', '--json'], { cwd: repo, env })).out).verdict, 'CLEARED');
-  // Deleting a branch / other refs are ignored.
+  // Deleting a branch / other branches at other commits are ignored.
   const before = reqs(m, '/ingest').length;
-  await cli(['hook-git', 'pre-push', 'origin', 'url'], { cwd: repo, env, stdin: `(delete) ${'0'.repeat(40)} refs/heads/x ${sha}\nrefs/heads/other ${sha} refs/heads/other ${sha}\n` });
+  const parent = sh(repo, ['rev-parse', 'HEAD~1']);
+  await cli(['hook-git', 'pre-push', 'origin', 'url'], { cwd: repo, env, stdin: `(delete) ${'0'.repeat(40)} refs/heads/x ${sha}\nrefs/heads/other ${parent} refs/heads/other ${'0'.repeat(40)}\n` });
   assert.equal(reqs(m, '/ingest').length, before);
+  // `git push origin HEAD[:name]` reports the local ref as the literal HEAD: still synced, and
+  // the remote name is recorded for App 2's /clear.
+  await cli(['hook-git', 'pre-push', 'origin', 'url'], { cwd: repo, env, stdin: `HEAD ${sha} refs/heads/review/air-7 ${'0'.repeat(40)}\n` });
+  const viaHead = reqs(m, '/ingest').at(-1).json.session;
+  assert.deepEqual([viaHead.headSha, viaHead.dirty, viaHead.remoteBranch], [sha, false, 'review/air-7']);
+  const v2 = JSON.parse((await cli(['clearance', '--json', '--branch', 'review/air-7'], { cwd: repo, env })).out);
+  assert.equal(v2.verdict, 'CLEARED', 'App 2 asks with the remote branch name');
 });
 
 test('sync includes untracked files, drops lockfiles and whitespace-only hunks', { skip }, async (t) => {
