@@ -42,3 +42,4 @@ export {
   analyse,
   clearanceFor,
 } from './pipeline.js';
+export { BRIEF_MAX_TOKENS, estimateTokens, brief } from './brief.js';
