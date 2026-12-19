@@ -123,7 +123,8 @@ function fakeRepo({ withRadar = true } = {}) {
   write(root, 'src/engine.c', engineC(400));
   const sd = path.join(gd, 'airspace');
   fs.writeFileSync(path.join(sd, 'session.json'), JSON.stringify({ sessions: { 'feat/a': ME } }));
-  fs.writeFileSync(path.join(sd, 'sync.json'), JSON.stringify({ [ME.id]: { hunks: {} } }));
+  // Recent server contact (far future) so the keep-alive never spawns a sync from these fakes.
+  fs.writeFileSync(path.join(sd, 'sync.json'), JSON.stringify({ [ME.id]: { hunks: {}, lastAttemptAt: 9e15 } }));
   if (withRadar) fs.writeFileSync(path.join(sd, 'radar.json'), JSON.stringify(radarWith(OTHER)));
   return root;
 }

@@ -5,7 +5,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { findGitDirFast } from './git.js';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin.js');
+export const KEEPALIVE_THROTTLE_MS = 60 * 1000;
+const DEFAULT_HEARTBEAT_SEC = 300;
 
 export const MED_GAP = 10; // same as the engine (FR5)
 export const NUDGE_REPEAT_MS = 10 * 60 * 1000; // an identical nudge is not repeated within 10 min
@@ -113,7 +119,8 @@ export function gap(a, b) {
 export function touchedRange(toolName, ti, absPath) {
   let text = null;
   try {
-    text = fs.readFileSync(absPath, 'utf8');
+    // Tools send old_string with \n line ends; normalise CRLF files so it is found.
+    text = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
   } catch {
     text = null; // new file
   }
@@ -125,7 +132,7 @@ export function touchedRange(toolName, ti, absPath) {
       let lo = Infinity;
       let hi = -Infinity;
       for (const o of olds) {
-        const r = text == null ? null : lineRangeOf(text, o, !!ti.replace_all);
+        const r = text == null || o == null ? null : lineRangeOf(text, String(o).replace(/\r\n/g, '\n'), !!ti.replace_all);
         if (!r) return { range: null, editing: true };
         lo = Math.min(lo, r[0]);
         hi = Math.max(hi, r[1]);
@@ -233,11 +240,34 @@ export function nudgeFor({ radar, me, ownIds, ownHunks, relPath, range, editing 
 }
 
 /**
+ * Keep the session alive while an agent only reads or thinks (FR12): when nothing has
+ * reached the server for `heartbeatSec`, start one detached `airspace sync` (it sends a
+ * heartbeat, or the delta). Throttled to one spawn per minute; never waits for it.
+ * @returns {boolean} whether a sync was started
+ */
+export function keepAlive({ root, sd, st, heartbeatSec = DEFAULT_HEARTBEAT_SEC, now, spawnImpl = spawn }) {
+  if (!st) return false;
+  const last = Math.max(st.lastAttemptAt ?? 0, st.lastHeartbeatAt ?? 0);
+  if (now - last < heartbeatSec * 1000) return false;
+  const marker = path.join(sd, 'keepalive.json');
+  const prev = readJson(marker)?.at ?? 0;
+  if (now - prev < KEEPALIVE_THROTTLE_MS) return false;
+  try {
+    fs.writeFileSync(marker, JSON.stringify({ at: now }));
+    const child = spawnImpl(process.execPath, [BIN, 'sync', '--quiet', '--background'], { cwd: root, detached: true, stdio: 'ignore' });
+    child.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Full hook: hook JSON in, Claude Code hook JSON out (or '' for silence).
  * @param {object} input parsed stdin (tool_name, tool_input, cwd)
- * @param {{now?:number, dedupe?:boolean}} [o]
+ * @param {{now?:number, dedupe?:boolean, spawnImpl?:Function}} [o]
  */
-export function preEdit(input, { now = Date.now(), dedupe = true } = {}) {
+export function preEdit(input, { now = Date.now(), dedupe = true, spawnImpl } = {}) {
   const ti = input?.tool_input ?? {};
   const file = ti.file_path || ti.notebook_path || ti.path;
   if (!file) return '';
@@ -245,15 +275,19 @@ export function preEdit(input, { now = Date.now(), dedupe = true } = {}) {
   const g = findGitDirFast(abs);
   if (!g) return '';
   const sd = path.join(g.gitDir, 'airspace');
+  const sessions = readJson(path.join(sd, 'session.json'))?.sessions ?? {};
+  const branch = branchFromGitDir(g.gitDir);
+  const me = branch ? (sessions[branch] ?? null) : null;
+  const syncAll = readJson(path.join(sd, 'sync.json')) ?? {};
+  if (me) {
+    const cfg = readJson(path.join(g.root, '.airspace.json'));
+    keepAlive({ root: g.root, sd, st: syncAll[me.id], heartbeatSec: Number(cfg?.heartbeatSec) || DEFAULT_HEARTBEAT_SEC, now, spawnImpl });
+  }
   const radar = readJson(path.join(sd, 'radar.json'));
   if (!radar?.sessions?.length) return '';
   const relPath = toPosix(path.relative(g.root, abs));
   if (relPath.startsWith('..')) return '';
-  const sessions = readJson(path.join(sd, 'session.json'))?.sessions ?? {};
-  const branch = branchFromGitDir(g.gitDir);
-  const me = branch ? (sessions[branch] ?? null) : null;
   const ownIds = Object.values(sessions).map((s) => s.id);
-  const syncAll = readJson(path.join(sd, 'sync.json')) ?? {};
   const ownHunks = me ? Object.values(syncAll[me.id]?.hunks ?? {}) : [];
   const { range, editing } = touchedRange(input.tool_name, ti, abs);
   const text = nudgeFor({ radar, me, ownIds, ownHunks, relPath, range, editing });

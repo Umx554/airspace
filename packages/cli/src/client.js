@@ -12,10 +12,26 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
+/** Why a fetch failed, e.g. ECONNREFUSED / ETIMEDOUT (Node 24 puts it in `cause`). */
+export function networkReason(e) {
+  return (
+    e?.cause?.code ||
+    e?.cause?.errors?.[0]?.code ||
+    (e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'timeout' : null) ||
+    e?.cause?.message ||
+    e?.message ||
+    'unknown'
+  );
+}
+
 /**
- * @param {{server:string, token:string, fetchImpl?:typeof fetch, timeoutMs?:number, userAgent?:string}} opts
+ * @param {{server:string, token:string, fetchImpl?:typeof fetch, timeoutMs?:number, retry?:boolean,
+ *          deadline?:number, userAgent?:string}} opts
+ *   timeoutMs: per request; deadline: absolute ms after which no request starts and running
+ *   ones are cut short (the pre-push hook gives the whole sync a few seconds, D36);
+ *   retry: one retry on 429/503 (off for hooks that must not stall git).
  */
-export function createClient({ server, token, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS, userAgent }) {
+export function createClient({ server, token, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS, retry = true, deadline, userAgent }) {
   if (!server) throw new ApiError('No Airspace server configured. Run `airspace init --server <url> --token-stdin`.');
   if (!token) throw new ApiError('No client token configured. Run `airspace init --token-stdin` (issue one on the Airspace page in Jira).');
   const base = server.replace(/\/+$/, '');
@@ -34,17 +50,19 @@ export function createClient({ server, token, fetchImpl = globalThis.fetch, time
     let res;
     // One retry on 429/503 (the platform rate-limits per trigger), honouring Retry-After up to 5 s.
     for (let attempt = 0; attempt < 2; attempt++) {
+      const left = deadline != null ? deadline - Date.now() : Infinity;
+      if (left <= 0) throw new ApiError('Airspace server unreachable (time budget used up)', { network: true });
       try {
         res = await fetchImpl(`${base}${route}${qs === '?' ? '' : qs}`, {
           method,
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, left))),
         });
       } catch (e) {
-        throw new ApiError(`Airspace server unreachable (${e.cause?.code || e.name || e.message})`, { network: true });
+        throw new ApiError(`Airspace server unreachable (${networkReason(e)})`, { network: true });
       }
-      if ((res.status === 429 || res.status === 503) && attempt === 0) {
+      if ((res.status === 429 || res.status === 503) && attempt === 0 && retry) {
         const wait = Math.min(5, Number(res.headers.get('retry-after')) || 1) * 1000;
         await new Promise((r) => setTimeout(r, wait));
         continue;
