@@ -162,9 +162,9 @@ export function describeReason(r, input = {}, cfg = {}) {
       const key = r.jiraKey || null;
       const path = r.path || m?.[2];
       const state = (r.state || m?.[3] || 'OPEN').toUpperCase();
-      const id = key ? browse(key, cfg) : `decision ${r.ref || m?.[1] || '?'}`;
+      const id = key ? browse(key, cfg) : r.ref || m?.[1] || '?';
       const stale = state === 'STALE' ? ' (stale: the edits changed since it was decided, so it needs a fresh answer)' : '';
-      return `${key ? `Decision ${id}` : `Open ${id}`}${path ? ` on ${path}` : ''} is ${state}${stale}: the owner must decide it in Jira first.`;
+      return `Decision ${id}${path ? ` on ${path}` : ''} is ${state}${stale}: the owner must decide it in Jira first.`;
     }
     case 'ORDER': {
       const m = /^Merge plan: (.+) must merge first/.exec(msg);
@@ -266,5 +266,45 @@ export function createCheck({ bbGet, route, fetch, env = process.env, log = cons
       }),
     );
     return out;
+  };
+}
+
+/**
+ * Build the pull-request-merged handler (trigger on avi:bitbucket:fulfilled:pullrequest, D63): tells
+ * App 1 the branch merged (POST /merged), so its decisions close and the merge plan moves on (FR10).
+ * Best effort: never throws; a branch Airspace never saw (404) is fine.
+ */
+export function createMerged({ bbGet, route, fetch, env = process.env, log = console.log }) {
+  return async function merged(event) {
+    const cfg = configFrom(env);
+    let input;
+    try {
+      input = await readPullRequest(event, { bbGet, route });
+    } catch (e) {
+      log(JSON.stringify({ event: 'merged', error: e?.message ?? String(e), keys: Object.keys(event ?? {}) }));
+      return { ok: false };
+    }
+    if (!cfg.url || !cfg.secret) {
+      log(JSON.stringify({ event: 'merged', pr: input.prId, error: 'not configured' }));
+      return { ok: false };
+    }
+    const url = cfg.url.replace(/\/clear$/, '/merged');
+    let status = 0;
+    try {
+      const res = await withTimeout(
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${cfg.secret}` },
+          body: JSON.stringify({ repo: input.repo, branch: input.branch }),
+        }),
+        cfg.timeoutMs,
+      );
+      status = res.status;
+    } catch (e) {
+      log(JSON.stringify({ event: 'merged', pr: input.prId, branch: input.branch, error: e?.message ?? String(e) }));
+      return { ok: false };
+    }
+    log(JSON.stringify({ event: 'merged', pr: input.prId, repo: input.repo, branch: input.branch, status }));
+    return { ok: status >= 200 && status < 300, status };
   };
 }

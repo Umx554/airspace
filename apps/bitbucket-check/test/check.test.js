@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createCheck,
+  createMerged,
   configFrom,
   repoNameOf,
   readPullRequest,
@@ -154,7 +155,7 @@ test('BLOCKED lists every reason, numbered, with Jira links when App 1 sends key
 
 test('reasons from an App 1 without D60 fields fall back to its message text', () => {
   const dec = describeReason({ code: 'DECISION', message: 'Decision 1dda575bb0b3 on src/a.js is STALE; it must be decided before merging.', ref: '1dda575bb0b3' });
-  assert.equal(dec, 'Open decision 1dda575bb0b3 on src/a.js is STALE (stale: the edits changed since it was decided, so it needs a fresh answer): the owner must decide it in Jira first.');
+  assert.equal(dec, 'Decision 1dda575bb0b3 on src/a.js is STALE (stale: the edits changed since it was decided, so it needs a fresh answer): the owner must decide it in Jira first.');
   assert.equal(describeReason({ code: 'DECISION', jiraKey: 'AIR-3', state: 'OPEN' }), 'Decision AIR-3 is OPEN: the owner must decide it in Jira first.');
   assert.equal(
     describeReason({ code: 'ORDER', message: 'Merge plan: s2 (AIR-2) must merge first.', ref: 's2' }),
@@ -265,4 +266,26 @@ test('messages are clipped and logs never contain the secret or payload', async 
 
 test('readPullRequest rejects events without ids', async () => {
   await assert.rejects(readPullRequest({ workspace: { uuid: 'w' } }, { bbGet: async () => ({}), route }), /lacks/);
+});
+
+test('PR merged event: POST /merged {repo, branch} with the secret; 404 and failures never throw (D63)', async () => {
+  const calls = [];
+  const logs = [];
+  const bbGet = async (p) => (p.endsWith('/pullrequests/7') ? pr('feat-a') : { hash: FULL });
+  const mk = (fetch, env = { CLEARANCE_URL: `${URL}/clear`, CLEARANCE_SECRET: SECRET }) =>
+    createMerged({ bbGet, route, fetch, env, log: (l) => logs.push(l) });
+  let r = await mk(async (url, opts) => (calls.push({ url, opts }), resp(200, { ok: true })))(event());
+  assert.deepEqual(r, { ok: true, status: 200 });
+  assert.equal(calls[0].url, `${URL}/merged`);
+  assert.equal(calls[0].opts.headers.Authorization, `Bearer ${SECRET}`);
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { repo: 'airspace-demo/airspace-demo', branch: 'feat-a' });
+  r = await mk(async () => resp(404, { error: 'unknown session' }))(event());
+  assert.deepEqual(r, { ok: false, status: 404 });
+  r = await mk(async () => Promise.reject(new Error('down')))(event());
+  assert.equal(r.ok, false);
+  r = await mk(async () => assert.fail('no call'), {})(event());
+  assert.equal(r.ok, false);
+  r = await mk(async () => assert.fail('no call'))({});
+  assert.equal(r.ok, false);
+  assert.ok(logs.every((l) => !l.includes(SECRET)));
 });

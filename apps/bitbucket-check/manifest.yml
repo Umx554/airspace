@@ -9,9 +9,16 @@ modules:
       triggers:
         - on-merge
         - on-code-pushed
+  trigger:
+    - key: airspace-pr-merged
+      function: merged
+      events:
+        - avi:bitbucket:fulfilled:pullrequest
   function:
     - key: check
       handler: index.check
+    - key: merged
+      handler: index.merged
 app:
   id: ari:cloud:ecosystem::app/5179f55f-6811-4ad3-871b-3cdcc63f5058
   runtime:
