@@ -132,7 +132,7 @@ Auth: per-client token issued from the Airspace page (shown once; stored as SHA-
 | Tool | Verb | Purpose |
 |---|---|---|
 | `airspace-declare` | UPDATE | start/update session: issueKey, branch, intent |
-| `airspace-brief` | GET | ≤300-token briefing for an issue/paths: who's nearby, open decisions, merge position |
+| `airspace-brief` | GET | ≤300-token briefing for an issue/branch/session/paths: who's nearby, open decisions, merge position. Text from engine `brief(radar, …)` (D45) |
 | `airspace-check` | GET | paths (comma-separated) → overlaps for those paths |
 | `airspace-clearance` | GET | branch → verdict + reasons |
 | `airspace-report` | UPDATE | agent without CLI can send hunks as compact string `path:start-len;…` |
