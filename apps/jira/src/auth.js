@@ -55,6 +55,11 @@ export function createAuth({ kvs, store }) {
       return h;
     },
 
+    /** True while a token hash has not been revoked. */
+    async isLive(hash) {
+      return !!(hash && (await kvs.get(kvsKey(hash))));
+    },
+
     /** Client record for a bearer token, or null. */
     async verify(authorization) {
       const token = bearerOf(authorization);

@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - name: Engine coverage (Gate 1, fails below 90% lines)
         run: npm run test:engine:coverage
+      - name: Jira app coverage (fails below 90% lines)
+        run: npm run test:jira:coverage
       - name: Shell scripts (syntax + shellcheck)
         run: |
           bash -n scripts/agent

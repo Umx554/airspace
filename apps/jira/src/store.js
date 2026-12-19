@@ -351,6 +351,14 @@ export function createStore(exec) {
         [repoId, branch, headSha ?? '', verdict.verdict, json(verdict.reasons ?? []), now],
       );
     },
+    /** Branches recently cleared as UNKNOWN (no session): radar `unknown` (D41). */
+    async unknownBranches(repoId) {
+      const rows = await exec(
+        "SELECT DISTINCT branch FROM clearances WHERE repo_id = ? AND verdict = 'UNKNOWN' ORDER BY branch",
+        [repoId],
+      );
+      return rows.map((r) => r.branch);
+    },
     async purgeClearances(cutoff) {
       await exec('DELETE FROM clearances WHERE at < ?', [cutoff]);
     },

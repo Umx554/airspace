@@ -4,7 +4,7 @@
 // analysis as done, no hunks: closes its decisions, leaves the plan), expired (left out: an
 // idle agent must not close decisions; they resume when it syncs again).
 
-import { analyse } from '@airspace/engine';
+import { analyse, closeDecision } from '@airspace/engine';
 import { createHash } from 'node:crypto';
 
 const stable = (v) => JSON.stringify(v);
@@ -24,6 +24,7 @@ export function engineSession(s, hunks) {
   };
   if (s.lead) out.lead = s.lead;
   if (s.status === 'merged') out.mergedAt = s.mergedAt ?? 0;
+  if (s.status === 'abandoned') out.abandoned = true;
   return out;
 }
 
@@ -46,7 +47,9 @@ export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', poli
     store.listDecisions(repoId),
     store.getRadarVer(repoId),
   ]);
-  const inAnalysis = all.filter((s) => s.status === 'active' || s.status === 'merged');
+  // Expired sessions are left out (an idle agent must not close decisions); merged and
+  // abandoned ones stay in as finished, so their decisions close and the plan drops them.
+  const inAnalysis = all.filter((s) => s.status !== 'expired');
   const jiraKeys = Object.fromEntries(stored.map((d) => [d.id, d.jiraKey ?? null]));
   const before = new Map(stored.map((d) => [d.id, stable(strip(d))]));
 
@@ -56,8 +59,17 @@ export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', poli
     now,
     policy,
   });
-  // Decisions on expired/purged sessions are carried through by the engine untouched.
-  const decisions = analysis.decisions.map((d) => ({ ...d, jiraKey: jiraKeys[d.id] ?? null }));
+  // Decisions on expired sessions are carried through by the engine untouched; a decision whose
+  // session was purged (7 days after it ended) can never be resolved, so it closes.
+  const known = new Set(all.map((s) => s.id));
+  const decisions = analysis.decisions.map((d) => {
+    const who = d.members?.length ? d.members : [d.a, d.b];
+    if (d.state !== 'CLOSED' && who.some((id) => !known.has(id))) {
+      analysis.events.push({ type: 'closed', decisionId: d.id });
+      return { ...closeDecision(d, now), jiraKey: jiraKeys[d.id] ?? null };
+    }
+    return { ...d, jiraKey: jiraKeys[d.id] ?? null };
+  });
   const changedDecisions = decisions.filter((d) => before.get(d.id) !== stable(strip(d)));
   if (changedDecisions.length) await store.saveDecisions(repoId, changedDecisions, now);
 
@@ -82,7 +94,8 @@ export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', poli
   let version = prevVer?.version ?? 0;
   if (bump === 'always' || changed || !prevVer) version = await store.bumpRadar(repoId, plan, now);
 
-  const sessionsById = Object.fromEntries(all.map((s) => [s.id, s]));
+  // Sessions with their hunks (metadata only) for the Jira adapters' descriptions.
+  const sessionsById = Object.fromEntries(all.map((s) => [s.id, { ...s, hunks: hunksBySession[s.id] ?? [] }]));
   return {
     analysis: { ...analysis, decisions },
     decisions,

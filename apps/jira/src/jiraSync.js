@@ -43,7 +43,7 @@ export function projectKeyFor(repo, sessions, env = process.env) {
  * @param {boolean} [o.force] sync even without events (scheduled retries)
  * @returns {Promise<{issues:'skipped'|'synced'|'error'|'none', links:'skipped'|'synced'|'error'|'none', errors:string[]}>}
  */
-export async function syncJira({ mods, requestJira, store, repoId, result, projectKey, now, force = false }) {
+export async function syncJira({ mods, requestJira, store, repoId, result, projectKey, codeowners = null, now, force = false }) {
   const out = { issues: 'none', links: 'none', errors: [] };
   if (!mods) return { issues: 'skipped', links: 'skipped', errors: [] };
   const { decisions, events, plan, sessionsById } = result;
@@ -52,7 +52,15 @@ export async function syncJira({ mods, requestJira, store, repoId, result, proje
   if (events.length || missingKey || force) {
     try {
       const existing = Object.fromEntries(decisions.filter((d) => d.jiraKey).map((d) => [d.id, d.jiraKey]));
-      const res = await mods.syncDecisionIssues({ requestJira, decisions, sessionsById, events, projectKey, existing });
+      const res = await mods.syncDecisionIssues({
+        requestJira,
+        decisions,
+        sessionsById,
+        events,
+        projectKey,
+        existing,
+        codeowners,
+      });
       const keys = {};
       for (const [id, key] of Object.entries(res?.issueKeyByDecisionId ?? {})) {
         if (key && existing[id] !== key) keys[id] = key;
@@ -71,7 +79,7 @@ export async function syncJira({ mods, requestJira, store, repoId, result, proje
     const hash = planHash({ order: (plan?.order ?? []).map((id) => `${id}=${sessionsById[id]?.issueKey ?? ''}`), edges: plan?.edges });
     const prev = await store.getLinks(repoId);
     if (prev.planHash !== hash || force) {
-      const res = await mods.syncBlocksLinks({ requestJira, plan, sessionsById, existingLinks: prev.links });
+      const res = await mods.syncBlocksLinks({ requestJira, plan, sessionsById, existingLinks: prev.links ?? [] });
       await store.saveLinks(repoId, res?.links ?? null, hash, now);
       out.links = 'synced';
     }

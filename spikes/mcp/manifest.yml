@@ -58,4 +58,5 @@ app:
       - airspace
       - spike
       - mcp
-  id: ari:cloud:ecosystem::app/322bfdcd-0c4e-4284-99b9-858c0a6e8b80
+  # The registered id 322bfdcd-... now belongs to App 1 (apps/jira, D42); do not deploy this spike.
+  id: ari:cloud:ecosystem::app/placeholder-spike-mcp
