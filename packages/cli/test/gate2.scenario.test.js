@@ -55,7 +55,9 @@ test('Gate 2: overlapping edits nudge both clones; non-overlapping edits are sil
   assert.match((await cli(['radar'], { cwd: A, env: envA })).out, /2 session\(s\), 1 overlap\(s\), 1 open decision\(s\)/);
 
   // Server view: HIGH overlap on engine.c → one OPEN decision (different issues, different intents).
-  const radar = m.radar('local/origin');
+  const repoId = JSON.parse(read(A, '.airspace.json')).repoId;
+  assert.equal(JSON.parse(read(B, '.airspace.json')).repoId, repoId, 'both clones derive the same repo id');
+  const radar = m.radar(repoId);
   assert.equal(radar.overlaps.length, 1);
   assert.deepEqual([radar.overlaps[0].path, radar.overlaps[0].severity, radar.overlaps[0].action], ['src/engine.c', 'HIGH', 'decision']);
   assert.equal(radar.decisions.length, 1);
@@ -96,7 +98,7 @@ test('Gate 2: overlapping edits nudge both clones; non-overlapping edits are sil
   assert.match(st.out, /HIGH {5}src\/engine\.c {2}🤖 alice-claude \(AIR-1 "Add jitter to retry backoff"\) lines 20–24 · decision/);
 
   // 6. The owner decides (Phase 3 does this in Jira; the mock simulates it) → the nudge says so.
-  m.decideFor('local/origin', 0, 'A_FIRST');
+  m.decideFor(repoId, 0, 'A_FIRST');
   await cli(['radar'], { cwd: A, env: envA });
   const after = runInstalledHook(A, { file_path: path.join(A, 'src/engine.c'), old_string: line(A, 'src/engine.c', 20), new_string: 'y' }, 'Edit', envA);
   assert.match(after, /same lines as yours/);

@@ -12,10 +12,10 @@ import {
   stateDir,
   DEFAULTS,
 } from './config.js';
-import { repoRoot, gitDir, hooksDir, remoteUrl, rootCommit, defaultBaseBranch, currentBranch, headSha, repoIdFromUrl, git } from './git.js';
-import { installGitHooks, installClaudeHooks, cliCommand } from './install.js';
+import { repoRoot, gitDir, commonDir, hooksDir, remoteUrl, rootCommit, defaultBaseBranch, currentBranch, headSha, repoIdFromUrl, git } from './git.js';
+import { installGitHooks, installClaudeHooks, installWrapper, cliCommand, manualHookLine } from './install.js';
 import { upsertSession, sessionFor, normaliseIssueKey } from './session.js';
-import { sync, loadRepo, clientFor, readSyncState, spawnBackgroundSync } from './sync.js';
+import { sync, loadRepo, clientFor, readSyncState, spawnBackgroundSync, PRE_PUSH_BUDGET_MS } from './sync.js';
 import { refreshRadar, readRadar } from './radar.js';
 import { renderStatus } from './status.js';
 import { preEdit } from './hook.js';
@@ -26,7 +26,7 @@ export const VERSION = '0.1.0';
 export const USAGE = `airspace ${VERSION} — see who else is working where, before git does.
 
 Setup
-  airspace init [--server URL] [--token-stdin | --token T] [--repo-id ID] [--base BRANCH]
+  airspace init [--server URL] [--token-stdin] [--repo-id ID] [--base BRANCH]
                 [--generated "glob,glob"] [--no-git-hooks] [--no-claude] [--cli CMD]
       Writes .airspace.json (commit it), stores the server URL + client token in
       ~/.config/airspace/credentials.json (never in the repo) and installs git hooks
@@ -135,9 +135,12 @@ async function cmdInit({ flags, io }) {
   if (cfgChanged) writeRepoConfig(root, cfg);
   io.out(`${cfgChanged ? (existing ? 'Updated' : 'Wrote') : 'Kept'} .airspace.json  (repo ${repoId}, base ${cfg.baseBranch}) — commit it`);
 
+  if (flags.token !== undefined) {
+    // A token on the command line lands in shell history and `ps`.
+    throw new UsageError('--token is not accepted (shell history, ps): pipe it with --token-stdin, or set AIRSPACE_TOKEN.');
+  }
   let token = null;
   if (flags['token-stdin']) token = (await readStdin(io.stdin)).trim() || null;
-  else if (flags.token) token = String(flags.token).trim();
   if (token && !/^[\x21-\x7e]{8,512}$/.test(token)) throw new UsageError('That does not look like an Airspace client token.');
   if (token || flags.server) {
     const file = writeCredentials(repoId, { server: flags.server, token }, io.env, nowOf(io.env));
@@ -145,10 +148,18 @@ async function cmdInit({ flags, io }) {
   }
   const creds = readCredentials(repoId, io.env);
 
-  const cmd = cliCommand(flags.cli);
+  const common = commonDir(root);
+  if (!flags.cli && !(flags['no-git-hooks'] && flags['no-claude'])) installWrapper(common);
+  const cmd = cliCommand(flags.cli, common);
   if (!flags['no-git-hooks']) {
-    const r = installGitHooks(hooksDir(root), cmd);
-    io.out(`Git hooks: ${r.changed.length ? `installed ${r.changed.join(', ')}` : 'already installed'}  (${path.relative(root, r.dir) || r.dir})`);
+    const r = installGitHooks(hooksDir(root), cmd, { root, commonGitDir: common });
+    const where = path.relative(root, r.dir) || r.dir;
+    if (r.changed.length || r.unchanged.length) {
+      io.out(`Git hooks: ${r.changed.length ? `installed ${r.changed.join(', ')}` : 'already installed'}  (${where})`);
+    }
+    for (const sk of r.skipped) {
+      io.err(`Warning: did not touch the ${sk.name} hook (${sk.why}). To enable it, add this line to ${path.join(where, sk.name)}:\n    ${manualHookLine(sk.name)}`);
+    }
   }
   if (!flags['no-claude']) {
     const r = installClaudeHooks(root, cmd);
@@ -184,14 +195,23 @@ async function cmdIntent({ pos, flags, io }) {
   const repo = loadRepo(io.cwd, io.env);
   const branch = currentBranch(repo.root);
   if (!branch) throw new UsageError('Detached HEAD: check out a branch first.');
+  if (branch === repo.cfg.baseBranch) throw new UsageError(`You are on the base branch ${branch}; Airspace tracks work branches. Create one first (git switch -c feat/KEY-1-…).`);
   const patch = {};
   if (text) patch.intent = text;
   if (flags.issue !== undefined) patch.issueKey = normaliseIssueKey(flags.issue);
-  if (flags.kind) patch.kind = String(flags.kind).toLowerCase();
-  if (flags.label) patch.label = String(flags.label);
+  // --kind/--label, else AIRSPACE_KIND/AIRSPACE_LABEL, update an existing session too.
+  const kind = flags.kind ?? io.env.AIRSPACE_KIND;
+  if (kind) patch.kind = String(kind).toLowerCase();
+  const label = flags.label ?? io.env.AIRSPACE_LABEL;
+  if (label) patch.label = String(label);
   if (!text && !Object.keys(patch).length) throw new UsageError('usage: airspace intent "<text>" [--issue KEY]');
   const gitUser = git(repo.root, ['config', 'user.name'], { allowFail: true })?.trim() || null;
-  const { session, created } = upsertSession(repo.gitDir, branch, patch, { now: nowOf(io.env), env: io.env, gitUser });
+  const { session, created } = upsertSession(repo.gitDir, branch, patch, {
+    now: nowOf(io.env),
+    env: io.env,
+    gitUser,
+    projectKeys: readRadar(repo.gitDir)?.repo?.projectKeys,
+  });
   io.out(
     `${created ? 'Started' : 'Updated'} session ${session.id.slice(0, 8)} · ${session.kind} ${session.label} · ${branch} · ${session.issueKey ?? 'no issue'}${session.intent ? ` · "${session.intent}"` : ''}`,
   );
@@ -213,7 +233,7 @@ function describeSync(r) {
     case 'debounced':
       return `Debounced: last sync was under the interval; ${r.scheduled ? 'a sync is scheduled' : 'retry'} in ${Math.ceil(r.retryInMs / 1000)}s.`;
     case 'busy':
-      return 'Another sync is running.';
+      return 'Another sync is still running; this one was skipped.';
     default:
       return r.message ?? r.status;
   }
@@ -297,9 +317,19 @@ async function cmdClearance({ flags, io }) {
   if (flags.json) io.out(JSON.stringify(v));
   else {
     io.out(`${v.verdict}${v.allowed === false ? ' (merge blocked)' : ''} · ${branch} @ ${String(sha).slice(0, 7)}`);
-    for (const r of v.reasons ?? []) io.out(`  - ${r.code}: ${r.message}`);
+    const names = sessionNames(readRadar(repo.gitDir));
+    for (const r of v.reasons ?? []) io.out(`  - ${r.code}: ${readableIds(r.message, names)}`);
   }
   return v.allowed === false ? 1 : 0;
+}
+
+/** Session id → "branch (label)" from the radar, to make engine messages readable. */
+function sessionNames(radar) {
+  return Object.fromEntries((radar?.sessions ?? []).map((s) => [s.id, `${s.branch ?? s.label ?? s.id.slice(0, 8)}${s.label && s.branch ? ` (${s.label})` : ''}`]));
+}
+
+export function readableIds(message, names) {
+  return String(message).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (id) => names[id] ?? id.slice(0, 8));
 }
 
 async function cmdHookPreEdit({ io }) {
@@ -329,19 +359,24 @@ async function cmdHookGit({ pos, io }) {
     const root = repoRoot(io.cwd);
     if (!root || !readRepoConfig(root)) return 0;
     if (name === 'pre-push') {
-      const text = await readStdin(io.stdin);
-      const branch = currentBranch(root);
-      for (const line of text.split('\n')) {
-        const [localRef, localSha] = line.trim().split(/\s+/);
-        if (!localRef || !localSha || /^0+$/.test(localSha)) continue;
-        if (localRef !== `refs/heads/${branch}`) continue;
-        const r = await sync({ cwd: root, env: io.env, now: nowOf(io.env), force: true, toSha: localSha, fetchImpl: io.fetch });
-        io.err(
-          r.status === 'synced'
-            ? `airspace: synced ${localSha.slice(0, 7)} for merge clearance`
-            : `airspace: could not sync ${localSha.slice(0, 7)} (${r.message ?? r.status}); clearance will ask for a re-sync`,
-        );
-      }
+      const ref = pushedRef(await readStdin(io.stdin), currentBranch(root), headSha(root));
+      if (!ref) return 0;
+      const r = await sync({
+        cwd: root,
+        env: io.env,
+        now: nowOf(io.env),
+        force: true,
+        toSha: ref.sha,
+        remoteBranch: ref.remoteBranch,
+        budgetMs: Number(io.env.AIRSPACE_PRE_PUSH_BUDGET_MS) || PRE_PUSH_BUDGET_MS,
+        fetchImpl: io.fetch,
+      });
+      if (r.status === 'base-branch' || r.status === 'not-configured') return 0;
+      io.err(
+        r.status === 'synced'
+          ? `airspace: synced ${ref.sha.slice(0, 7)} for merge clearance`
+          : `airspace: could not sync ${ref.sha.slice(0, 7)} (${r.message ?? r.status}); clearance will ask for a re-sync`,
+      );
       return 0;
     }
     if (name === 'post-checkout' && args[2] !== '1') return 0; // file checkout, not a branch switch
@@ -350,6 +385,22 @@ async function cmdHookGit({ pos, io }) {
     io.err(`airspace: ${e.message}`);
   }
   return 0;
+}
+
+/**
+ * The pre-push line for the current branch: `refs/heads/<branch>`, the literal `HEAD`
+ * (`git push origin HEAD`), or any local ref at the current HEAD commit. Deletions skipped.
+ * @returns {{sha:string, remoteBranch:string|null}|null}
+ */
+export function pushedRef(stdinText, branch, head) {
+  for (const line of String(stdinText).split('\n')) {
+    const [localRef, localSha, remoteRef] = line.trim().split(/\s+/);
+    if (!localRef || !localSha || /^0+$/.test(localSha)) continue;
+    if (localRef === `refs/heads/${branch}` || localRef === 'HEAD' || (head && localSha === head)) {
+      return { sha: localSha, remoteBranch: remoteRef?.startsWith('refs/heads/') ? remoteRef.slice('refs/heads/'.length) : null };
+    }
+  }
+  return null;
 }
 
 const COMMANDS = {

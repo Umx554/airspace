@@ -115,7 +115,9 @@ export const reqs = (m, route) => m.requests.filter((r) => r.route === route).ma
 
 /** Init a clone against the mock server without git/Claude hooks (tests drive sync directly). */
 export async function initClone(cwd, { url, token = 'tok-alpha-123456', configDir, extra = [] }) {
-  return cli(['init', '--server', url, '--token-stdin', '--no-git-hooks', '--no-claude', ...extra], {
+  // A file remote has no stable name (repo id = local/<root commit>); tests pin a readable one.
+  const id = extra.includes('--repo-id') ? [] : ['--repo-id', 'local/origin'];
+  return cli(['init', '--server', url, '--token-stdin', '--no-git-hooks', '--no-claude', ...id, ...extra], {
     cwd,
     env: { AIRSPACE_CONFIG_DIR: configDir },
     stdin: token,
