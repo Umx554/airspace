@@ -87,7 +87,8 @@ export function renderStatus({ radar, me, myHunks = [], sync, repoId, now, confi
       const theirHunks = theirIdx.map((i) => other.hunks[i]).filter(Boolean);
       const where = o.pathB ? `${mineA ? o.path : o.pathB} ↔ ${mineA ? o.pathB : o.path}` : o.path;
       const action = o.route?.action === 'decision' ? ' · decision' : o.route?.action === 'nudge' ? ' · nudge' : '';
-      out.push(`  ${o.severity.padEnd(8)} ${where}  ${label(other)} (${task(other)}) lines ${ranges(theirHunks)}${action}`);
+      const word = theirHunks.length === 1 && theirHunks[0].oldLen <= 1 ? 'line' : 'lines';
+      out.push(`  ${o.severity.padEnd(8)} ${where}  ${label(other)} (${task(other)}) ${word} ${ranges(theirHunks)}${action}`);
     }
   }
 

@@ -8,9 +8,17 @@ import { repoRoot, gitDir, currentBranch, headSha, baseRef, mergeBase, isDirty, 
 import { collectHunks, hunkDelta } from './hunks.js';
 import { upsertSession, sessionPayload } from './session.js';
 import { createClient, ApiError } from './client.js';
-import { refreshRadar, cachedSalt } from './radar.js';
+import { refreshRadar, cachedSalt, readRadar } from './radar.js';
+
+const projectKeysOf = (gd) => readRadar(gd)?.repo?.projectKeys;
 
 const LOCK_STALE_MS = 60_000;
+/** Forced syncs (intent, pre-push) wait this long for a running background sync. */
+export const LOCK_WAIT_MS = 10_000;
+/** Upserts per ingest request; bigger deltas go out as several requests (D33 limits). */
+export const MAX_HUNKS_PER_INGEST = 500;
+/** Whole-sync time budget in the pre-push hook: git must never stall on Airspace (D36). */
+export const PRE_PUSH_BUDGET_MS = 5_000;
 
 /** Everything a command needs about the repo it runs in; throws with a helpful message. */
 export function loadRepo(cwd, env = process.env, { requireConfig = true } = {}) {
@@ -23,8 +31,8 @@ export function loadRepo(cwd, env = process.env, { requireConfig = true } = {}) 
   return { root, gitDir: gd, cfg, creds };
 }
 
-export function clientFor(repo, { fetchImpl } = {}) {
-  return createClient({ ...repo.creds, fetchImpl, userAgent: 'airspace-cli/0.1' });
+export function clientFor(repo, { fetchImpl, timeoutMs, retry, deadline } = {}) {
+  return createClient({ ...repo.creds, fetchImpl, timeoutMs, retry, deadline, userAgent: 'airspace-cli/0.1' });
 }
 
 export function readSyncState(gd, sessionId) {
@@ -46,39 +54,48 @@ function gitUserName(root) {
   return n ? n.trim() || null : null;
 }
 
-/** Exclusive lock so a hook-triggered background sync and a manual one never interleave. */
-function withLock(gd, now, fn) {
-  const file = `${stateDir(gd)}/sync.lock`;
-  fs.mkdirSync(stateDir(gd), { recursive: true });
-  let fd;
+function tryLock(file) {
   try {
-    fd = fs.openSync(file, 'wx');
+    const fd = fs.openSync(file, 'wx');
+    fs.writeSync(fd, String(process.pid));
+    fs.closeSync(fd);
+    return true;
   } catch {
     let age = Infinity;
     try {
-      age = now - fs.statSync(file).mtimeMs;
+      age = Date.now() - fs.statSync(file).mtimeMs; // real clock: the lock is about real processes
     } catch {
-      /* vanished */
+      return false; // vanished between open and stat: try again next round
     }
-    if (age < LOCK_STALE_MS) return { status: 'busy' };
+    if (age < LOCK_STALE_MS) return false;
     fs.rmSync(file, { force: true });
-    try {
-      fd = fs.openSync(file, 'wx');
-    } catch {
-      return { status: 'busy' };
-    }
+    return false;
   }
-  fs.writeSync(fd, String(process.pid));
-  fs.closeSync(fd);
-  const release = () => fs.rmSync(file, { force: true });
-  return Promise.resolve()
-    .then(fn)
-    .finally(release);
+}
+
+/**
+ * Exclusive lock so a hook-triggered background sync and a manual one never interleave.
+ * `waitMs` > 0 polls for the lock instead of giving up (forced syncs must not be lost).
+ */
+async function withLock(gd, fn, { waitMs = 0 } = {}) {
+  const file = `${stateDir(gd)}/sync.lock`;
+  fs.mkdirSync(stateDir(gd), { recursive: true });
+  const until = Date.now() + waitMs;
+  while (!tryLock(file)) {
+    if (Date.now() >= until) return { status: 'busy' };
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  try {
+    return await fn();
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
 }
 
 /**
  * Start a detached `airspace sync` and return at once (git hooks, Claude Code
- * PostToolUse). `after` delays it (trailing edge of the debounce window).
+ * PostToolUse, the pre-edit keep-alive). `after` delays it (trailing edge of the
+ * debounce window).
  */
 export function spawnBackgroundSync({ root, env = process.env, after = 0, force = false, background = false, bin = process.argv[1] }) {
   const args = [bin, 'sync', '--quiet'];
@@ -96,13 +113,16 @@ export function spawnBackgroundSync({ root, env = process.env, after = 0, force 
  * @param {string} o.cwd
  * @param {object} [o.env]
  * @param {number} [o.now]
- * @param {boolean} [o.force] skip the debounce and send even when nothing changed
+ * @param {boolean} [o.force] skip the debounce, wait for a running sync, send even when nothing changed
  * @param {string} [o.toSha] sync exactly this commit (pre-push) instead of the working tree
+ * @param {string} [o.remoteBranch] branch name on the remote (pre-push; App 2 asks /clear with it)
+ * @param {number} [o.budgetMs] whole-sync time budget: short timeouts, no 429 retry (pre-push)
  * @param {boolean} [o.background] when debounced, schedule the trailing sync in a detached process
  * @param {typeof fetch} [o.fetchImpl]
- * @returns {Promise<{status:'synced'|'unchanged'|'heartbeat'|'debounced'|'busy'|'detached'|'not-configured'|'offline', ...}>}
+ * @returns {Promise<{status:'synced'|'unchanged'|'heartbeat'|'debounced'|'busy'|'detached'|'base-branch'|'not-configured'|'offline', ...}>}
  */
-export async function sync({ cwd, env = process.env, now = Date.now(), force = false, toSha, background = false, fetchImpl, bin } = {}) {
+export async function sync({ cwd, env = process.env, now = Date.now(), force = false, toSha, remoteBranch, budgetMs, background = false, fetchImpl, bin } = {}) {
+  const started = Date.now();
   const repo = loadRepo(cwd, env);
   const { root, gitDir: gd, cfg } = repo;
   if (!repo.creds.server || !repo.creds.token) {
@@ -110,8 +130,11 @@ export async function sync({ cwd, env = process.env, now = Date.now(), force = f
   }
   const branch = currentBranch(root);
   if (!branch) return { status: 'detached', message: 'Detached HEAD: nothing to sync.' };
+  // The target branch is where work lands, not work in progress: it never becomes a session.
+  if (branch === cfg.baseBranch) return { status: 'base-branch', message: `On the base branch ${branch}: nothing to sync.` };
 
-  const { session } = upsertSession(gd, branch, {}, { now, env, gitUser: gitUserName(root) });
+  const patch = remoteBranch ? { remoteBranch } : {};
+  const { session } = upsertSession(gd, branch, patch, { now, env, gitUser: gitUserName(root), projectKeys: projectKeysOf(gd) });
   const st = readSyncState(gd, session.id);
   const intervalMs = Math.max(0, Number(env.AIRSPACE_SYNC_INTERVAL_MS ?? cfg.syncIntervalSec * 1000));
 
@@ -128,13 +151,27 @@ export async function sync({ cwd, env = process.env, now = Date.now(), force = f
     return { status: 'debounced', retryInMs: wait, scheduled: !!scheduled };
   }
 
-  const locked = await withLock(gd, now, () => doSync({ repo, session, st, branch, now, force, toSha, fetchImpl }));
-  return locked;
+  const deadline = budgetMs != null ? started + budgetMs : undefined;
+  const waitMs = force ? Math.min(LOCK_WAIT_MS, budgetMs != null ? Math.max(0, budgetMs - 1000) : LOCK_WAIT_MS) : 0;
+  return withLock(
+    gd,
+    () => {
+      // Read session and sync state again inside the lock: a sync that ran while we waited
+      // moved seq on (a stale prevSeq would cost a 409 round trip) and `intent` may have
+      // changed the session.
+      const fresh = upsertSession(gd, branch, patch, { now, env, gitUser: gitUserName(root), projectKeys: projectKeysOf(gd) }).session;
+      return doSync({ repo, session: fresh, st: readSyncState(gd, fresh.id), now, force, toSha, fetchImpl, deadline });
+    },
+    { waitMs },
+  );
 }
 
-async function doSync({ repo, session, st, branch, now, force, toSha, fetchImpl }) {
+async function doSync({ repo, session, st, now, force, toSha, fetchImpl, deadline }) {
   const { root, gitDir: gd, cfg } = repo;
-  const client = clientFor(repo, { fetchImpl });
+  const client =
+    deadline != null
+      ? clientFor(repo, { fetchImpl, timeoutMs: Math.max(500, deadline - Date.now()), retry: false, deadline })
+      : clientFor(repo, { fetchImpl });
   const repoId = cfg.repoId;
   const target = toSha ?? 'HEAD';
   const head = toSha ?? headSha(root);
@@ -169,38 +206,59 @@ async function doSync({ repo, session, st, branch, now, force, toSha, fetchImpl 
         await refreshRadar(client, gd, repoId, { knownVersion: res.radarVersion ?? null, now });
         return { status: 'heartbeat', radarVersion: res.radarVersion };
       } catch (e) {
-        // The server no longer knows this session (expired/purged): send everything again.
-        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        // Only an explicit "unknown session" (expired/purged) means: send everything again.
+        // Any other 404 (wrong URL/route) is an error, not a reason to resend on every heartbeat.
+        if (!(e instanceof ApiError) || e.status !== 404 || e.body?.error !== 'unknown_session') throw e;
         full = true;
         d = hunkDelta({}, meta);
       }
     }
 
-    const send = async (isFull, delta, prevSeq) =>
-      client.ingest({
-        repoId,
-        session: sess,
-        seq: prevSeq + 1,
-        prevSeq,
-        full: isFull,
-        hunks: { upsert: delta.upsert, remove: isFull ? [] : delta.remove },
-      });
+    // One logical sync may need several requests (MAX_HUNKS_PER_INGEST); seq chains them.
+    const sendAll = async (isFull, delta, startSeq) => {
+      const chunks = [];
+      for (let i = 0; i < delta.upsert.length; i += MAX_HUNKS_PER_INGEST) chunks.push(delta.upsert.slice(i, i + MAX_HUNKS_PER_INGEST));
+      if (!chunks.length) chunks.push([]);
+      let seq = startSeq;
+      let res;
+      let requests = 0;
+      const post = async (upsert, first) => {
+        try {
+          requests += 1;
+          res = await client.ingest({
+            repoId,
+            session: sess,
+            seq: seq + 1,
+            prevSeq: seq,
+            full: isFull && first,
+            hunks: { upsert, remove: !isFull && first ? delta.remove : [] },
+          });
+          seq += 1;
+        } catch (e) {
+          // 413 too_large (big identifier lists can pass the byte limit): split and retry.
+          if (!(e instanceof ApiError) || e.status !== 413 || upsert.length < 2) throw e;
+          await post(upsert.slice(0, upsert.length >> 1), first);
+          await post(upsert.slice(upsert.length >> 1), false);
+        }
+      };
+      for (let i = 0; i < chunks.length; i++) await post(chunks[i], i === 0);
+      return { res, seq, requests };
+    };
 
-    let seq = full ? 0 : (st.seq ?? 0);
-    let res;
     let sentFull = full;
+    let out;
     try {
-      res = await send(full, d, seq);
+      out = await sendAll(full, d, full ? 0 : (st.seq ?? 0));
     } catch (e) {
       // The server lost track of this session's hunks (seq mismatch): send everything once.
       if (!(e instanceof ApiError) || e.status !== 409) throw e;
       d = hunkDelta({}, meta);
-      seq = 0;
       sentFull = true;
-      res = await send(true, d, seq);
+      out = await sendAll(true, d, 0);
     }
+    const { res } = out;
     const next = {
-      seq: seq + 1,
+      seq: out.seq,
       hunks: d.next,
       baseSha: mb,
       headSha: head,
@@ -213,14 +271,21 @@ async function doSync({ repo, session, st, branch, now, force, toSha, fetchImpl 
     };
     writeSyncState(gd, session.id, next);
     fs.rmSync(statePath(gd, 'pending'), { force: true });
-    const r = await refreshRadar(client, gd, repoId, { knownVersion: res.radarVersion ?? null, now });
+    let radarFetched = false;
+    try {
+      radarFetched = (await refreshRadar(client, gd, repoId, { knownVersion: res.radarVersion ?? null, now })).fetched;
+    } catch (e) {
+      // The sync itself landed; a radar refresh that ran out of time is retried next sync.
+      if (!(e instanceof ApiError && e.network)) throw e;
+    }
     return {
       status: 'synced',
       sent: { upsert: d.upsert.length, remove: sentFull ? 0 : d.remove.length, full: sentFull },
+      requests: out.requests,
       headSha: head,
       dirty,
       radarVersion: res.radarVersion ?? null,
-      radarFetched: r.fetched,
+      radarFetched,
     };
   } catch (e) {
     if (e instanceof ApiError && e.network) return { status: 'offline', message: e.message };

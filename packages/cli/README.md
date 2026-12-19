@@ -13,10 +13,14 @@ git add .airspace.json && git commit -m "Add Airspace config"
 
 `init` writes `.airspace.json` (repo id, base branch, generated-file globs), which you commit. It stores the server URL and token in `~/.config/airspace/credentials.json` (mode 600, never in the repo). It also installs:
 
-- **git hooks** (post-commit, post-checkout, post-merge, post-rewrite: background sync; pre-push: syncs the exact pushed SHA so merge clearance can check it). Existing hooks are kept. Hooks never block git.
-- **Claude Code hooks** in `.claude/settings.local.json`: `hook-pre-edit` on Read/Edit/Write gives the nudge, and `hook-post-edit` starts a debounced sync after edits.
+- **git hooks** (post-commit, post-checkout, post-merge, post-rewrite: background sync; pre-push: syncs the exact pushed SHA so merge clearance can check it, in at most 5 s). Our lines go right after the shebang of an existing shell hook, which keeps everything else, and pre-push passes git's stdin on to the rest of your hook. Hooks never block git.
+- **Claude Code hooks** in `.claude/settings.local.json`: `hook-pre-edit` on Read/Edit/Write gives the nudge (and keeps a long read-only session alive), and `hook-post-edit` starts a debounced sync after edits.
 
-Re-running `init` changes nothing. `--no-git-hooks` and `--no-claude` skip the hooks. `--cli airspace` makes the hooks call a globally installed binary instead of this checkout.
+Hooks run through `.git/airspace/bin/airspace`, a small wrapper. It uses the Node that ran `init`, then `node` on PATH, then `airspace` on PATH. If you move this checkout, run `init` again. Re-running `init` changes nothing otherwise. `--no-git-hooks` and `--no-claude` skip the hooks. `--cli airspace` makes the hooks call a globally installed binary.
+
+`init` leaves a hook alone, and prints the line to add by hand, when the hook is not a shell script (Python, Node…) or when `core.hooksPath` points into the work tree (`.githooks`, husky). Those hooks are committed and must not get your machine's paths.
+
+The base branch (`main`) is never tracked as work: `sync` does nothing there and `intent` asks you to create a branch first.
 
 ## Day to day
 
@@ -42,6 +46,7 @@ Decision 1dda575bb0b3 is OPEN for this overlap; merge waits for it.
 | `AIRSPACE_CONFIG_DIR` | where credentials live (default `$XDG_CONFIG_HOME/airspace` or `~/.config/airspace`) |
 | `AIRSPACE_KIND=agent\|human`, `AIRSPACE_LABEL` | how your session shows up (default: agent if run by Claude Code/Cursor/Codex) |
 | `AIRSPACE_SYNC_INTERVAL_MS` | debounce interval override |
+| `AIRSPACE_PRE_PUSH_BUDGET_MS` | time budget of the pre-push sync (default 5000) |
 
 ## Develop
 
