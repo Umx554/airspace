@@ -240,10 +240,12 @@ export function brief(radar, opts = {}) {
   ).length;
   const counts = `${overlapCount} overlap${overlapCount === 1 ? '' : 's'}, ${openCount} open decision${openCount === 1 ? '' : 's'}`;
   if (S.size === 1) head = `Airspace brief for ${who(subject[0])}: ${counts}`;
-  else if (S.size > 1) head = `Airspace brief for ${opts.issueKey} (${S.size} sessions): ${counts}`;
-  else if (asked) head = `Airspace: no live session for ${opts.sessionId ? `session ${String(opts.sessionId).slice(0, 8)}` : opts.branch ? `branch ${normBranch(opts.branch)}` : opts.issueKey}; declare one first${paths.length ? `. In ${paths.join(', ')}: ${counts}` : ''}`;
+  else if (S.size > 1) head = `Airspace brief for ${shorten(opts.issueKey, 40)} (${S.size} sessions): ${counts}`;
+  else if (asked) head = `Airspace: no live session for ${opts.sessionId ? `session ${String(opts.sessionId).slice(0, 8)}` : opts.branch ? `branch ${shorten(normBranch(opts.branch), 80)}` : shorten(opts.issueKey, 40)}; declare one first${paths.length ? `. In ${shorten(paths.join(', '), 80)}: ${counts}` : ''}`;
   else if (paths.length) head = `Airspace: who works in ${shorten(paths.join(', '), 80)}: ${counts}`;
   else head = `Airspace: ${live.length} live session${live.length === 1 ? '' : 's'}, ${counts}`;
+  // The header echoes caller input and session labels: it must never eat the budget.
+  while (estimateTokens(head) > Math.floor(maxTokens / 2) && head.length > 24) head = shorten(head, Math.floor(head.length * 0.8));
   if (!S.size && !paths.length && !asked && live.length) {
     const rest = live.length;
     add(RANK.OTHERS, '', `- Live: ${live.slice(0, 4).map((s) => s.branch || s.label).join(', ')}${rest > 4 ? ` +${rest - 4}` : ''}`);
