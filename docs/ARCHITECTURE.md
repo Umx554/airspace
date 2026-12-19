@@ -37,7 +37,9 @@ airspace/
 │  │   diff.js  fingerprint.js  noise.js  identifiers.js
 │  │   overlap.js  decisions.js  mergeplan.js  clearance.js
 │  └ cli/                  `airspace` npm package (uses engine)
-│      init  sync  status  intent  hook-pre-edit  hooks/
+│      src/ index (commands)  sync  hunks  radar  session  status  hook (pre-edit)
+│           install (git + Claude Code hooks)  config  client  git
+│      dev/mock-server.js  — local fake of App 1's web trigger (D33), real engine
 ├ apps/
 │  ├ jira/                 Forge app 1 (manifest.yml, src/, frontend/)
 │  └ bitbucket-check/      Forge app 2
@@ -128,6 +130,8 @@ Auth: per-client token issued from the Airspace page (shown once; stored as SHA-
 | `POST /clear` | clearance request (also used by App 2 with app-to-app secret) |
 | `POST /heartbeat` | keep session alive |
 
+Exact payloads, the `seq`/409 resync rule and the salt hand-off are in D33; "synced at headSha" only comes from clean syncs (D34). `packages/cli/dev/mock-server.js` implements the contract and is the reference for App 1.
+
 ### 9.2 MCP tools (rovo:mcp, inputs are string/number/boolean only)
 | Tool | Verb | Purpose |
 |---|---|---|
@@ -139,7 +143,7 @@ Auth: per-client token issued from the Airspace page (shown once; stored as SHA-
 Plus `app.rovo` metadata (required from 5 Jan 2027).
 
 ### 9.3 Claude Code hook (zero-token path)
-`PreToolUse` on `Edit|Write|MultiEdit` → `airspace hook-pre-edit` reads tool input (file path, old_string), resolves line range locally, checks `radar.json`. Prints ≤2 lines to context only if overlap; exit 0 always (never blocks).
+`PreToolUse` on `Read|Edit|Write|MultiEdit|NotebookEdit` (Read too, D19) → `airspace hook-pre-edit` reads tool input (file path, old_string / offset+limit), resolves the line range locally, maps it to merge-base lines through the session's own hunks and checks `radar.json`. Returns ≤ 2 lines as `hookSpecificOutput.additionalContext` only on overlap (same lines / within 10 lines / possible interaction), else nothing; identical nudges are not repeated within 10 min; exit 0 always (never blocks). `PostToolUse` on edits → `airspace hook-post-edit` starts a debounced background sync. Rules in D38; install in D36.
 
 ## 10. Tokens / cache / storage summary
 | Concern | Approach |
