@@ -64,7 +64,7 @@ describe('brief', () => {
     assert.equal(lines[3], '- Merge plan: 2 of 4; after feat/AIR-9-caps');
     assert.match(lines[4], /^- Pushed without Airspace \(unknown changes\): hotfix\/quick$/);
     assert.equal(lines.length, 5);
-    assert.deepEqual([r.truncated, r.omitted, r.subject], [false, 0, ['alice']]);
+    assert.deepEqual([r.truncated, r.omitted, r.subject, r.overlaps, r.openDecisions], [false, 0, ['alice'], 2, 1]);
     assert.ok(!r.text.includes('old'), 'merged sessions are not reported');
     assert.equal(r.tokens, estimateTokens(r.text));
   });

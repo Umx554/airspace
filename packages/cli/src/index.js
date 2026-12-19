@@ -2,7 +2,7 @@
 // (argv, io) → exit code so tests can run it in-process or as a subprocess.
 import fs from 'node:fs';
 import path from 'node:path';
-import { VERSION as ENGINE_VERSION } from '@airspace/engine';
+import { VERSION as ENGINE_VERSION, brief } from '@airspace/engine';
 import {
   readRepoConfig,
   writeRepoConfig,
@@ -36,6 +36,8 @@ Work
   airspace intent "<what you are changing and why>" [--issue KEY] [--kind agent|human] [--label L] [--no-sync]
   airspace sync [--force] [--background] [--quiet] [--json]
   airspace status [--json] [--cached]
+  airspace brief [--paths a,b] [--issue KEY] [--tokens N] [--cached] [--json]
+      The ranked ≤ 300-token briefing for this branch (same text as the airspace-brief MCP tool).
   airspace radar [--json] [--force]
   airspace heartbeat
   airspace clearance [--branch B] [--sha SHA] [--json]
@@ -43,6 +45,7 @@ Work
 Hooks (installed by init; read stdin, always exit 0)
   airspace hook-pre-edit      Claude Code PreToolUse: ≤ 2 lines of context on overlap
   airspace hook-post-edit     Claude Code PostToolUse: debounced background sync
+  airspace hook-session-start Claude Code SessionStart: the briefing, when there is something to say
   airspace hook-git <name>    git post-commit/post-checkout/post-merge/post-rewrite/pre-push
 
 Env: AIRSPACE_SERVER, AIRSPACE_TOKEN (override stored credentials), AIRSPACE_CONFIG_DIR,
@@ -286,6 +289,68 @@ async function cmdStatus({ flags, io }) {
   return 0;
 }
 
+/** Briefing for this branch (or --issue / --paths), D45/D48. */
+export function briefFor({ radar, me, flags = {} }) {
+  const opts = { paths: flags.paths, maxTokens: flags.tokens != null ? Number(flags.tokens) : undefined };
+  if (flags.issue) opts.issueKey = String(flags.issue);
+  else if (me) opts.sessionId = me.id;
+  return brief(radar ?? {}, opts);
+}
+
+async function cmdBrief({ flags, io }) {
+  const repo = loadRepo(io.cwd, io.env);
+  const configured = !!(repo.creds.server && repo.creds.token);
+  let warn = null;
+  if (configured && !flags.cached) {
+    try {
+      await refreshRadar(clientFor(repo, { fetchImpl: io.fetch }), repo.gitDir, repo.cfg.repoId, { now: nowOf(io.env) });
+    } catch (e) {
+      warn = `(cached radar: ${e.message})`;
+    }
+  }
+  const radar = readRadar(repo.gitDir);
+  const branch = currentBranch(repo.root);
+  const me = branch ? sessionFor(repo.gitDir, branch) : null;
+  if (!radar) throw new UsageError(configured ? 'No radar yet: the server could not be reached.' : 'Not configured: run `airspace init`.');
+  if (!me && !flags.issue && !flags.paths) {
+    io.out(`No session on ${branch ?? 'this checkout'} yet: run \`airspace intent "…"\`. Repo overview:`);
+  }
+  const r = briefFor({ radar, me, flags });
+  io.out(flags.json ? JSON.stringify(r) : r.text);
+  if (warn) io.err(warn);
+  return 0;
+}
+
+/**
+ * Claude Code SessionStart: the briefing as additionalContext, only when it says something
+ * (an overlap, a decision, a merge-order constraint). Radar refresh is capped at 1.5 s;
+ * offline it uses the cache. Never fails.
+ */
+export const SESSION_START_BUDGET_MS = 1500;
+async function cmdHookSessionStart({ io }) {
+  try {
+    const input = JSON.parse((await readStdin(io.stdin)) || '{}');
+    const root = repoRoot(input.cwd || io.cwd);
+    if (!root || !readRepoConfig(root)) return 0;
+    const repo = loadRepo(root, io.env);
+    const branch = currentBranch(repo.root);
+    const me = branch ? sessionFor(repo.gitDir, branch) : null;
+    if (!me) return 0;
+    if (repo.creds.server && repo.creds.token) {
+      const deadline = Date.now() + Number(io.env.AIRSPACE_SESSION_START_BUDGET_MS || SESSION_START_BUDGET_MS);
+      await refreshRadar(clientFor(repo, { fetchImpl: io.fetch, retry: false, deadline }), repo.gitDir, repo.cfg.repoId, { now: nowOf(io.env) }).catch(() => null);
+    }
+    const radar = readRadar(repo.gitDir);
+    if (!radar) return 0;
+    const r = briefFor({ radar, me });
+    if (!r.overlaps && !r.openDecisions) return 0; // nothing nearby: stay silent (no tokens)
+    io.out(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: r.text } }));
+  } catch (e) {
+    if (io.env.AIRSPACE_DEBUG) io.err(String(e?.stack ?? e)); /* never block the session */
+  }
+  return 0;
+}
+
 async function cmdRadar({ flags, io }) {
   const repo = loadRepo(io.cwd, io.env);
   const r = await refreshRadar(clientFor(repo, { fetchImpl: io.fetch }), repo.gitDir, repo.cfg.repoId, { force: !!flags.force, now: nowOf(io.env) });
@@ -408,6 +473,8 @@ const COMMANDS = {
   intent: cmdIntent,
   sync: cmdSync,
   status: cmdStatus,
+  brief: cmdBrief,
+  'hook-session-start': cmdHookSessionStart,
   radar: cmdRadar,
   heartbeat: cmdHeartbeat,
   clearance: cmdClearance,

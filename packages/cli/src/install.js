@@ -168,6 +168,10 @@ function claudeEntries(cmd) {
       matcher: 'Edit|Write|MultiEdit|NotebookEdit',
       hooks: [{ type: 'command', command: `${cmd} hook-post-edit # ${CLAUDE_MARK}`, timeout: 5 }],
     },
+    SessionStart: {
+      matcher: 'startup|resume|clear|compact',
+      hooks: [{ type: 'command', command: `${cmd} hook-session-start # ${CLAUDE_MARK}`, timeout: 5 }],
+    },
   };
 }
 

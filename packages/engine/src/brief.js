@@ -97,7 +97,7 @@ const pairKey = (a, b, path) => `${[a, b].sort().join('\u0000')}\u0000${path}`;
 
 /**
  * brief(radar, {sessionId?, branch?, issueKey?, paths?, maxTokens?})
- *   → {text, tokens, truncated, omitted, subject: string[]}
+ *   → {text, tokens, truncated, omitted, subject: string[], overlaps, openDecisions}
  *
  * The subject is the session with `sessionId`, else the live session on `branch`, else every
  * live session on `issueKey`. With no subject, `paths` (array or comma-separated string)
@@ -275,5 +275,5 @@ export function brief(radar, opts = {}) {
   }
   if (omitted) lines.push(footer(omitted));
   const text = lines.join('\n');
-  return { text, tokens: estimateTokens(text), truncated: omitted > 0, omitted, subject: [...S] };
+  return { text, tokens: estimateTokens(text), truncated: omitted > 0, omitted, subject: [...S], overlaps: overlapCount, openDecisions: openCount };
 }

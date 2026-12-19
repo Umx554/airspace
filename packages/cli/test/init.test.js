@@ -65,6 +65,8 @@ test('mergeClaudeSettings keeps other hooks and replaces only ours', () => {
   assert.match(s1.hooks.PreToolUse[1].hooks[0].command, new RegExp(`hook-pre-edit # ${CLAUDE_MARK}`));
   assert.equal(s1.hooks.PreToolUse[1].matcher, 'Read|Edit|Write|MultiEdit|NotebookEdit');
   assert.match(s1.hooks.PostToolUse[0].hooks[0].command, /hook-post-edit/);
+  assert.match(s1.hooks.SessionStart[0].hooks[0].command, new RegExp(`hook-session-start # ${CLAUDE_MARK}`));
+  assert.equal(s1.hooks.SessionStart[0].matcher, 'startup|resume|clear|compact');
   const s2 = mergeClaudeSettings(s1, 'other-cmd');
   assert.equal(s2.hooks.PreToolUse.length, 2);
   assert.match(s2.hooks.PreToolUse[1].hooks[0].command, /^other-cmd hook-pre-edit/);
