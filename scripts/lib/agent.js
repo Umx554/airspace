@@ -35,15 +35,27 @@ const die = (code, msg) => {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const isoNow = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
+// Some installs wrap gh in a shell script that lets a version manager print
+// status lines on stdout before gh runs (e.g. "mise ~/.config/… tools: gh@…").
+// That noise broke JSON parsing ("GitHub unreachable") and leaked into the
+// gh login (and so the agent name). Drop such leading lines from gh output.
+export function stripGhNoise(stdout) {
+  const lines = String(stdout || '').split('\n');
+  let i = 0;
+  while (i < lines.length - 1 && /^mise(\s|:|$)/.test(lines[i])) i++;
+  return lines.slice(i).join('\n');
+}
+const cleanOut = (cmd, s) => (cmd === 'gh' ? stripGhNoise(s) : s || '');
+
 function run(cmd, args, { input, timeout = GH_TIMEOUT, cwd } = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', input, timeout, cwd, env: GH_ENV, maxBuffer: 32 * 1024 * 1024 });
-  return { ok: r.status === 0, code: r.status, stdout: r.stdout || '', stderr: (r.stderr || '') + (r.error ? ` ${r.error.message}` : '') };
+  return { ok: r.status === 0, code: r.status, stdout: cleanOut(cmd, r.stdout), stderr: (r.stderr || '') + (r.error ? ` ${r.error.message}` : '') };
 }
 
 function runAsync(cmd, args, { timeout = GH_TIMEOUT } = {}) {
   return new Promise((resolve) => {
     execFile(cmd, args, { encoding: 'utf8', timeout, env: GH_ENV, maxBuffer: 32 * 1024 * 1024 }, (e, stdout, stderr) => {
-      resolve({ ok: !e, stdout: stdout || '', stderr: (stderr || '') + (e && !stderr ? e.message : '') });
+      resolve({ ok: !e, stdout: cleanOut(cmd, stdout), stderr: (stderr || '') + (e && !stderr ? e.message : '') });
     });
   });
 }

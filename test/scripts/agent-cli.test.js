@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, issueNumber, parseSince, parseRemote, detectTool, isPermanentGhError, formatHandoff } from '../../scripts/lib/agent.js';
+import { parseArgs, issueNumber, parseSince, parseRemote, detectTool, isPermanentGhError, formatHandoff, stripGhNoise } from '../../scripts/lib/agent.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+test('stripGhNoise drops version-manager lines a gh wrapper prints before the output', () => {
+  assert.equal(stripGhNoise('mise ~/.config/mise/config.toml tools: gh@2.106.1\nL0adn9\n'), 'L0adn9\n');
+  assert.equal(stripGhNoise('mise: x\nmise y\n[{"a":1}]'), '[{"a":1}]');
+  assert.equal(stripGhNoise('{"login":"mise"}'), '{"login":"mise"}');
+  assert.equal(stripGhNoise('miser\n'), 'miser\n');
+  assert.equal(stripGhNoise(''), '');
+});
 
 test('parseArgs: positionals, value flags, boolean flags, --x=y, --', () => {
   const { pos, f } = parseArgs(['12', 'do the thing', '--force', 'gone', '--branch', '--if-older-than=600', '--', '--literal']);
