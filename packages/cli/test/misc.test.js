@@ -39,6 +39,15 @@ test('nothing changed: a heartbeat is sent once the heartbeat interval passed', 
   assert.equal(reqs(m, '/heartbeat').length, 1);
   assert.equal((await cli(['heartbeat'], { cwd: repo, env })).code, 0);
   assert.equal(reqs(m, '/heartbeat').length, 2);
+  // The server forgot the session (expired/purged): the heartbeat 404s and the client resends everything.
+  m.repos.get('local/origin').sessions.clear();
+  m.repos.get('local/origin').hunks.clear();
+  const re = await sync({ cwd: repo, env, now: 1e9 + 700_000 });
+  assert.equal(re.status, 'synced');
+  assert.equal(re.sent.full, true);
+  const last = reqs(m, '/ingest').at(-1).json;
+  assert.deepEqual([last.full, last.seq, last.prevSeq], [true, 1, 0]);
+  assert.deepEqual(m.radar('local/origin').sessions[0].hunks.map((h) => h.oldStart), [3]);
 });
 
 test('a second concurrent sync is refused while the lock is fresh, taken over when stale', { skip }, async (t) => {

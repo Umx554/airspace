@@ -156,19 +156,24 @@ async function doSync({ repo, session, st, branch, now, force, toSha, fetchImpl 
       : { meta: [] };
     const sess = sessionPayload(session, { baseSha: mb, headSha: head, dirty, baseBranch: cfg.baseBranch });
     const sessHash = sha1(sess);
-    const full = !st.seq;
+    let full = !st.seq;
     let d = hunkDelta(full ? {} : st.hunks, meta);
     const unchanged = !full && !d.upsert.length && !d.remove.length && sessHash === st.sessionHash;
 
     if (unchanged && !force) {
       const hbMs = Number(cfg.heartbeatSec) * 1000;
-      if (now - (st.lastHeartbeatAt ?? 0) >= hbMs) {
+      if (now - (st.lastHeartbeatAt ?? 0) < hbMs) return { status: 'unchanged', radarVersion: st.radarVersion };
+      try {
         const res = await client.heartbeat({ repoId, sessionId: session.id });
         writeSyncState(gd, session.id, { ...attempt, lastHeartbeatAt: now, radarVersion: res.radarVersion ?? st.radarVersion });
         await refreshRadar(client, gd, repoId, { knownVersion: res.radarVersion ?? null, now });
         return { status: 'heartbeat', radarVersion: res.radarVersion };
+      } catch (e) {
+        // The server no longer knows this session (expired/purged): send everything again.
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        full = true;
+        d = hunkDelta({}, meta);
       }
-      return { status: 'unchanged', radarVersion: st.radarVersion };
     }
 
     const send = async (isFull, delta, prevSeq) =>
@@ -181,7 +186,7 @@ async function doSync({ repo, session, st, branch, now, force, toSha, fetchImpl 
         hunks: { upsert: delta.upsert, remove: isFull ? [] : delta.remove },
       });
 
-    let seq = st.seq ?? 0;
+    let seq = full ? 0 : (st.seq ?? 0);
     let res;
     let sentFull = full;
     try {
