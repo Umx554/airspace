@@ -4,7 +4,8 @@
 //   event {workspace.uuid, repository.uuid, pullrequest.id, trigger.type}
 //   → GET the pull request (source branch, abbreviated head hash, target branch, repo name)
 //   → GET the commit to expand the abbreviated hash to the full 40-char SHA
-//   → POST {repo, branch, headSha, target} to App 1's /clear with `Authorization: Bearer <secret>`
+//   → POST {repo, branch, headSha, target, fork?} to App 1's /clear with `Authorization: Bearer <secret>`
+//     (fork: the source branch is in another repo, so App 1 matches the session by commit only, #74)
 //   → map {verdict, allowed, reasons:[{code, message, …}]} to {success, message}
 //
 // Everything platform-specific (Bitbucket API, outbound fetch, env, logging) is injected, so the
@@ -76,14 +77,21 @@ export async function readPullRequest(event, { bbGet, route }) {
   const repoName = repoNameOf(pr?.destination?.repository);
   if (!repoName) throw new Error('pull request lacks the repository name');
 
-  // The PR payload carries an abbreviated (12-char) hash; the CLI syncs full SHAs. The source repo
-  // differs from the target for fork PRs. If the lookup fails App 1 prefix-matches the short hash.
+  // A fork PR's source branch lives in another repo: its name says nothing about this repo's
+  // sessions, so App 1 matches it by commit only (#74).
+  const srcUuid = pr?.source?.repository?.uuid;
+  const dstUuid = pr?.destination?.repository?.uuid || repo;
+  const fork = Boolean(srcUuid && dstUuid && srcUuid !== dstUuid);
+
+  // The PR payload carries an abbreviated (12-char) hash; the CLI syncs full SHAs. For a fork the
+  // commit is in the source repo. If the lookup fails App 1 prefix-matches the short hash.
   let headSha = shortSha.toLowerCase();
   let headShaFull = headSha.length === 40;
   if (!headShaFull) {
-    const srcRepo = pr?.source?.repository?.uuid || repo;
+    const srcName = fork ? repoNameOf(pr?.source?.repository) : null;
+    const [srcWs, srcSlug] = srcName ? srcName.split('/') : [ws, srcUuid || repo];
     try {
-      const commit = await bbGet(route`/2.0/repositories/${ws}/${srcRepo}/commit/${shortSha}`);
+      const commit = await bbGet(route`/2.0/repositories/${srcWs}/${srcSlug}/commit/${shortSha}`);
       if (typeof commit?.hash === 'string' && commit.hash.toLowerCase().startsWith(headSha)) {
         headSha = commit.hash.toLowerCase();
         headShaFull = true;
@@ -92,7 +100,29 @@ export async function readPullRequest(event, { bbGet, route }) {
       // keep the abbreviated hash
     }
   }
-  return { repo: repoName, branch, headSha, headShaFull, target, prId: id };
+  return { repo: repoName, branch, headSha, headShaFull, target, prId: id, ...(fork ? { fork: true } : {}) };
+}
+
+/** What App 1 is told about the PR: the same fields for /clear and /merged (#74). */
+const wireBody = (input) => ({
+  repo: input.repo,
+  branch: input.branch,
+  headSha: input.headSha,
+  target: input.target,
+  ...(input.fork ? { fork: true } : {}),
+});
+
+/**
+ * A network failure, safe to show on the PR and to log: fetch errors often quote the request URL,
+ * and the web-trigger URL is a capability (#74). Only our own timeout text or an error code passes.
+ */
+export function netError(e) {
+  const msg = typeof e?.message === 'string' ? e.message : '';
+  if (/^timeout after \d+ ms$/.test(msg)) return msg;
+  if (typeof e?.code === 'string' && /^[A-Z][A-Z0-9_]{1,40}$/.test(e.code)) return e.code;
+  if (/^[A-Z][A-Z0-9_]{1,40}$/.test(msg)) return msg;
+  if (typeof e?.name === 'string' && e.name !== 'Error' && /^[A-Za-z]{1,40}$/.test(e.name)) return e.name;
+  return 'network error';
 }
 
 const withTimeout = (p, ms) => {
@@ -117,12 +147,12 @@ export async function askClearance(input, cfg, { fetch }) {
       fetch(cfg.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${cfg.secret}` },
-        body: JSON.stringify({ repo: input.repo, branch: input.branch, headSha: input.headSha, target: input.target }),
+        body: JSON.stringify(wireBody(input)),
       }),
       cfg.timeoutMs,
     );
   } catch (e) {
-    return { verdict: 'UNKNOWN', error: `clearance service unreachable (${e?.message ?? e})` };
+    return { verdict: 'UNKNOWN', error: `clearance service unreachable (${netError(e)})` };
   }
   if (!res.ok) {
     const why = res.status === 401 || res.status === 403 ? 'rejected the shared secret' : 'failed';
@@ -247,7 +277,7 @@ export function createCheck({ bbGet, route, fetch, env = process.env, log = cons
     try {
       result = await askClearance(input, cfg, { fetch });
     } catch (e) {
-      result = { verdict: 'UNKNOWN', error: `clearance service unreachable (${e?.message ?? e})` };
+      result = { verdict: 'UNKNOWN', error: `clearance service unreachable (${netError(e)})` };
     }
     const out = toMergeCheckResult(result, input, cfg);
     // No secret, no payload: ids, verdict, codes and timing only.
@@ -271,7 +301,8 @@ export function createCheck({ bbGet, route, fetch, env = process.env, log = cons
 
 /**
  * Build the pull-request-merged handler (trigger on avi:bitbucket:fulfilled:pullrequest, D63): tells
- * App 1 the branch merged (POST /merged), so its decisions close and the merge plan moves on (FR10).
+ * App 1 the branch merged (POST /merged, same body as /clear), so its decisions close and the merge
+ * plan moves on (FR10). App 1 ignores merges into a branch other than the session's base (#74).
  * Best effort: never throws; a branch Airspace never saw (404) is fine.
  */
 export function createMerged({ bbGet, route, fetch, env = process.env, log = console.log }) {
@@ -295,13 +326,13 @@ export function createMerged({ bbGet, route, fetch, env = process.env, log = con
         fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${cfg.secret}` },
-          body: JSON.stringify({ repo: input.repo, branch: input.branch }),
+          body: JSON.stringify(wireBody(input)),
         }),
         cfg.timeoutMs,
       );
       status = res.status;
     } catch (e) {
-      log(JSON.stringify({ event: 'merged', pr: input.prId, branch: input.branch, error: e?.message ?? String(e) }));
+      log(JSON.stringify({ event: 'merged', pr: input.prId, branch: input.branch, error: netError(e) }));
       return { ok: false };
     }
     log(JSON.stringify({ event: 'merged', pr: input.prId, repo: input.repo, branch: input.branch, status }));
