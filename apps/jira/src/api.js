@@ -116,7 +116,7 @@ export function createRouter({ service, auth, env = {}, tools = null }) {
       const fn = clientRoutes[key];
       let client = null;
       const bearer = bearerOf(header(req, 'authorization'));
-      if (appRoutes.has(key) && bearer && env.CLEAR_SECRET && safeEqual(bearer, env.CLEAR_SECRET)) {
+      if (appRoutes.has(key) && bearer && env.CLEAR_SECRET && safeEqual(bearer, String(env.CLEAR_SECRET).trim())) {
         client = { app: true, label: 'app2', repoId: null };
       } else {
         client = await auth.verify(header(req, 'authorization'));
