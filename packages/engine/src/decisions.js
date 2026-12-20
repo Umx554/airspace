@@ -151,7 +151,7 @@ function pickOwner(route, sa, sb) {
  * Bring stored decisions in line with the current overlaps. Idempotent.
  *  - HIGH overlaps routed to 'decision' with no decision yet → created (OPEN), pinned to hunk fps.
  *  - OPEN decisions follow their overlap's current fps (re-pin, no event).
- *  - DECIDED decisions whose pinned fps changed → STALE.
+ *  - DECIDED decisions whose pinned fps changed → STALE, unless one side already merged.
  *  - Decisions whose two sessions are both merged/abandoned → CLOSED.
  * Current fps come from the matching overlap's `fpsA`/`fpsB` (as set by findOverlaps), or from
  * `fp` on hunk objects in hunksA/hunksB; if the overlap is gone they come from
@@ -219,6 +219,9 @@ export function reconcile(existing = [], overlaps = [], sessionsById = {}, fpsBy
         byId.set(id, d);
       }
     } else if (d.state === 'DECIDED') {
+      // Once one side has merged the decision has been carried out: the other side rebasing onto
+      // it (its lines change) is the expected follow-up, not a reason to re-ask the owner (D69).
+      if (isDone(sessionsById[d.a]) || isDone(sessionsById[d.b])) continue;
       const next = checkStale(d, { fpsA, fpsB, now });
       if (next !== d) {
         byId.set(id, next);
