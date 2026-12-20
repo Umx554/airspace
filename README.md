@@ -214,7 +214,7 @@ mise exec node@24 -- npm run test:engine:coverage
 ## Team
 
 - **Umer Nazir** ([@Umx554](https://github.com/Umx554)), owner
-- **Muhammad Abdullah**: CLI, briefing ranker and agent skill
+- **Muhammad Abdullah** (@L0adn9): CLI, briefing ranker and agent skill
 
 ## License
 
