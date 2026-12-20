@@ -149,15 +149,26 @@ export function createService({
     return { ...result, jira };
   }
 
-  /** App 2 sends a Bitbucket full name (`ws/repo`); clients send `host/ws/repo`. */
+  /**
+   * App 2 sends a Bitbucket full name (`ws/repo`); clients send `host/ws/repo`. Exact id first, then
+   * `bitbucket.org/ws/repo` (what the CLI derives for a Bitbucket clone, D62), then a suffix match
+   * only when exactly one repo has it: an ambiguous name is unknown rather than a pick by row order (#74).
+   */
   async function resolveRepoId(body) {
     const given = normRepoId(body?.repoId ?? body?.repo);
     if (typeof given !== 'string' || !given || given.length > 255) throw bad('repoId required');
     if (await store.getRepo(given)) return given;
-    const want = given.replace(/\.git$/, '');
+    const want = given.replace(/\.git$/, '').toLowerCase();
     const ids = await store.listRepoIds();
-    return ids.find((id) => id.toLowerCase() === want || id.toLowerCase().endsWith(`/${want}`)) ?? given;
+    const exact = ids.find((id) => id.toLowerCase() === want) ?? ids.find((id) => id.toLowerCase() === `bitbucket.org/${want}`);
+    if (exact) return exact;
+    const suffix = ids.filter((id) => id.toLowerCase().endsWith(`/${want}`));
+    return suffix.length === 1 ? suffix[0] : given;
   }
+
+  /** The commit a caller names, if it is a (possibly abbreviated) SHA. */
+  const shaOf = (v) => (typeof v === 'string' && SHA_RE.test(v) ? v.toLowerCase() : undefined);
+  const hasCommit = (s, sha) => sha && sha.length >= 7 && [s.headSha, s.lastSyncSha].some((x) => x && x.toLowerCase().startsWith(sha));
 
   return {
     policy,
@@ -193,6 +204,10 @@ export function createService({
       if (prev?.clientHash && client?.hash && prev.clientHash !== client.hash && (await auth.isLive(prev.clientHash))) {
         throw new HttpError(403, { error: 'forbidden' });
       }
+      // MCP sessions (no token, owned by an accountId) are not writable with a bearer token,
+      // and CLI sessions are not writable over MCP (#70, D47).
+      if (prev && !prev.clientHash && prev.accountId && client?.hash) throw new HttpError(403, { error: 'forbidden' });
+      if (prev?.clientHash && client?.mcp) throw new HttpError(403, { error: 'forbidden' });
       const storedSeq = prev && prev.status !== 'expired' ? prev.seq : 0;
       if (!full && storedSeq !== Number(prevSeq)) throw new HttpError(409, { error: 'resync', expectedSeq: storedSeq });
 
@@ -311,16 +326,15 @@ export function createService({
       checkRepoScope(client, repoId);
       const branch = normBranch(body?.branch);
       if (typeof branch !== 'string' || !branch) throw bad('branch required');
-      let headSha = typeof body?.headSha === 'string' && SHA_RE.test(body.headSha) ? body.headSha.toLowerCase() : undefined;
+      let headSha = shaOf(body?.headSha);
       const run = await analyseAndSync(repoId, now);
       const { analysis } = run;
       const live = analysis.sessions.filter((s) => s.mergedAt == null && s.abandoned !== true);
       // By (normalised) branch name; else by the pushed commit (App 2 knows the remote branch only).
+      // A fork PR's branch name belongs to another repo, so only its commit can match (#74).
       const session =
-        live.find((s) => normBranch(s.branch) === branch) ??
-        (headSha && headSha.length >= 7
-          ? live.find((s) => [s.headSha, s.lastSyncSha].some((x) => x && x.toLowerCase().startsWith(headSha)))
-          : undefined);
+        (body?.fork === true ? undefined : live.find((s) => normBranch(s.branch) === branch)) ??
+        (headSha && headSha.length >= 7 ? live.find((s) => hasCommit(s, headSha)) : undefined);
       // App 2 may only know an abbreviated SHA (spike 0.5): expand it from what the client synced.
       if (session && headSha && headSha.length < 40) {
         const full = [session.lastSyncSha, session.headSha].find((x) => x && x.toLowerCase().startsWith(headSha));
@@ -339,11 +353,19 @@ export function createService({
       const now = clock();
       const repoId = await resolveRepoId(body);
       checkRepoScope(client, repoId);
-      const sessions = await store.listSessions(repoId);
-      const s = sessions.find(
-        (x) => (body?.sessionId ? x.id === body.sessionId : normBranch(x.branch) === normBranch(body?.branch)) && x.status !== 'merged',
-      );
+      const sessions = (await store.listSessions(repoId)).filter((x) => x.status !== 'merged');
+      // By id (CLI); else like /clear: branch name (not for a fork PR), then the merged head commit (#74).
+      const headSha = shaOf(body?.headSha);
+      const s = body?.sessionId
+        ? sessions.find((x) => x.id === body.sessionId)
+        : ((body?.fork === true ? undefined : sessions.find((x) => normBranch(x.branch) === normBranch(body?.branch))) ??
+          (headSha && headSha.length >= 7 ? sessions.find((x) => hasCommit(x, headSha)) : undefined));
       if (!s) throw new HttpError(404, { error: 'unknown session' });
+      // App 2 reports every merged PR; only a merge into the session's base branch lands its work (#74).
+      const target = typeof body?.target === 'string' ? normBranch(body.target) : null;
+      if (target && s.baseBranch && target !== normBranch(s.baseBranch)) {
+        return { ok: true, ignored: 'not_base_branch', sessionId: s.id };
+      }
       await store.markMerged(s.id, now);
       const r = await analyseAndSync(repoId, now, { bump: 'always' });
       return { ok: true, sessionId: s.id, radarVersion: r.version };

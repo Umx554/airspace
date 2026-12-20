@@ -103,6 +103,11 @@ modules:
           type: string
           required: false
           description: "Current commit SHA of your branch, if any."
+        newRepo:
+          title: New repository
+          type: boolean
+          required: false
+          description: "Set true to add a repo this site does not track yet (guards against typos)."
     - key: airspace-brief
       name: Airspace brief
       function: mcpBrief

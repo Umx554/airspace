@@ -268,7 +268,7 @@ test('readPullRequest rejects events without ids', async () => {
   await assert.rejects(readPullRequest({ workspace: { uuid: 'w' } }, { bbGet: async () => ({}), route }), /lacks/);
 });
 
-test('PR merged event: POST /merged {repo, branch} with the secret; 404 and failures never throw (D63)', async () => {
+test('PR merged event: POST /merged {repo, branch, headSha, target} with the secret; 404 and failures never throw (D63)', async () => {
   const calls = [];
   const logs = [];
   const bbGet = async (p) => (p.endsWith('/pullrequests/7') ? pr('feat-a') : { hash: FULL });
@@ -278,7 +278,7 @@ test('PR merged event: POST /merged {repo, branch} with the secret; 404 and fail
   assert.deepEqual(r, { ok: true, status: 200 });
   assert.equal(calls[0].url, `${URL}/merged`);
   assert.equal(calls[0].opts.headers.Authorization, `Bearer ${SECRET}`);
-  assert.deepEqual(JSON.parse(calls[0].opts.body), { repo: 'airspace-demo/airspace-demo', branch: 'feat-a' });
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { repo: 'airspace-demo/airspace-demo', branch: 'feat-a', headSha: FULL, target: 'main' });
   r = await mk(async () => resp(404, { error: 'unknown session' }))(event());
   assert.deepEqual(r, { ok: false, status: 404 });
   r = await mk(async () => Promise.reject(new Error('down')))(event());
@@ -288,4 +288,52 @@ test('PR merged event: POST /merged {repo, branch} with the secret; 404 and fail
   r = await mk(async () => assert.fail('no call'))({});
   assert.equal(r.ok, false);
   assert.ok(logs.every((l) => !l.includes(SECRET)));
+});
+
+test('a network error never puts the web-trigger URL in the PR message or the logs (#74)', async () => {
+  const leaky = (code) =>
+    Object.assign(new Error(`request to ${URL}/clear failed, reason: getaddrinfo ENOTFOUND abc.webtrigger.atlassian.app`), code ? { code } : {});
+  for (const [err, re] of [
+    [leaky('ENOTFOUND'), /clearance service unreachable \(ENOTFOUND\)/],
+    [leaky(), /clearance service unreachable \(network error\)/],
+    [Object.assign(new TypeError(`fetch failed: ${URL}`), {}), /clearance service unreachable \(TypeError\)/],
+  ]) {
+    const h = harness({ clear: () => Promise.reject(err) });
+    const out = await h.check(event());
+    assert.match(out.message, re);
+    assert.ok(!out.message.includes('webtrigger'), out.message);
+    assert.ok(h.logs.every((l) => !l.includes('webtrigger')), h.logs.join('\n'));
+  }
+  const m = [];
+  const merged = createMerged({
+    bbGet: async (p) => (p.endsWith('/pullrequests/7') ? pr('feat-a') : { hash: FULL }),
+    route,
+    fetch: () => Promise.reject(leaky()),
+    env: { CLEARANCE_URL: URL, CLEARANCE_SECRET: SECRET },
+    log: (l) => m.push(l),
+  });
+  assert.equal((await merged(event())).ok, false);
+  assert.ok(m.every((l) => !l.includes('webtrigger')), m.join('\n'));
+});
+
+test('fork PR: flagged as a fork, and the commit is looked up in the source repo (#74)', async () => {
+  const forkPr = {
+    ...pr('feat-a'),
+    source: { branch: { name: 'feat-a' }, commit: { hash: FULL.slice(0, 12) }, repository: { uuid: '{fork-1}', full_name: 'Someone/Airspace-Demo' } },
+  };
+  const h = harness({
+    bb: (path) => {
+      if (path.endsWith('/pullrequests/7')) return forkPr;
+      if (path === `/2.0/repositories/someone/airspace-demo/commit/${FULL.slice(0, 12)}`) return { hash: FULL };
+      throw new Error(`Bitbucket API 404 ${path}`);
+    },
+  });
+  await h.check(event());
+  assert.equal(h.fetchCalls[0].body.fork, true);
+  assert.equal(h.fetchCalls[0].body.headSha, FULL);
+  assert.equal(h.fetchCalls[0].body.repo, 'airspace-demo/airspace-demo');
+  // Same repo: not a fork, no flag.
+  const same = harness();
+  await same.check(event());
+  assert.equal(same.fetchCalls[0].body.fork, undefined);
 });

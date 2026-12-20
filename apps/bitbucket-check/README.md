@@ -10,7 +10,7 @@ A Forge app with one **Bitbucket custom merge check**, *Airspace clearance*. Whe
 | UNKNOWN (no session) | `UNKNOWN_POLICY` | `Airspace: unknown at abc1234. No Airspace session for branch hotfix (nobody ran the Airspace CLI on it). Merge allowed by …` |
 | Airspace unreachable, timeout, wrong secret, not configured | `ERROR_POLICY` (default: passed) | `Airspace at abc1234: clearance service unreachable (timeout after 10000 ms). Merge allowed by ERROR_POLICY=allow; re-run the check once Airspace is reachable.` |
 
-It also listens for **merged pull requests** (`avi:bitbucket:fulfilled:pullrequest`) and tells App 1 (`POST /merged`), so the decision closes and the next branch in the merge plan is cleared without anyone running the CLI.
+It also listens for **merged pull requests** (`avi:bitbucket:fulfilled:pullrequest`) and tells App 1 (`POST /merged`), so the decision closes and the next branch in the merge plan is cleared without anyone running the CLI. Only a merge into the branch's base counts: a PR into `release/*` changes nothing. A pull request from a fork is matched to an Airspace session by its head commit, never by branch name (D70).
 
 What leaves Bitbucket: the repository name (`workspace/repo`), the source and target branch names and the head commit SHA. No code, no diff.
 

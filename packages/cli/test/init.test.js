@@ -65,6 +65,8 @@ test('mergeClaudeSettings keeps other hooks and replaces only ours', () => {
   assert.match(s1.hooks.PreToolUse[1].hooks[0].command, new RegExp(`hook-pre-edit # ${CLAUDE_MARK}`));
   assert.equal(s1.hooks.PreToolUse[1].matcher, 'Read|Edit|Write|MultiEdit|NotebookEdit');
   assert.match(s1.hooks.PostToolUse[0].hooks[0].command, /hook-post-edit/);
+  assert.match(s1.hooks.SessionStart[0].hooks[0].command, new RegExp(`hook-session-start # ${CLAUDE_MARK}`));
+  assert.equal(s1.hooks.SessionStart[0].matcher, 'startup|resume|clear|compact');
   const s2 = mergeClaudeSettings(s1, 'other-cmd');
   assert.equal(s2.hooks.PreToolUse.length, 2);
   assert.match(s2.hooks.PreToolUse[1].hooks[0].command, /^other-cmd hook-pre-edit/);
@@ -112,7 +114,8 @@ test('init writes .airspace.json, stores the token outside the repo, installs ho
   assert.match(fs.readFileSync(path.join(hooksDir, 'post-commit'), 'utf8'), /^#!\/bin\/sh\n# >>> airspace >>>[\s\S]*# <<< airspace <<<\necho user-hook\n$/);
   assert.match(fs.readFileSync(path.join(hooksDir, 'pre-push'), 'utf8'), /hook-git pre-push "\$@" < "\$__airspace_in" \|\| true/);
   // Hooks call the per-repo wrapper (survives a Node upgrade), never a bare versioned node path.
-  const wrapper = path.join(repo, '.git', 'airspace', 'bin', 'airspace');
+  // git reports the real path; on macOS os.tmpdir() is under the /var -> /private/var symlink.
+  const wrapper = path.join(fs.realpathSync(repo), '.git', 'airspace', 'bin', 'airspace');
   assert.ok(fs.statSync(wrapper).mode & 0o100);
   assert.ok(fs.readFileSync(path.join(hooksDir, 'pre-push'), 'utf8').includes(`'${wrapper}' hook-git pre-push`));
   const settings = JSON.parse(fs.readFileSync(path.join(repo, '.claude/settings.local.json'), 'utf8'));
@@ -168,7 +171,28 @@ test('init respects core.hooksPath; never writes machine paths into committed ho
   assert.equal(r2.code, 0, r2.err);
   assert.ok(!fs.existsSync(path.join(repo, '.githooks')));
   assert.match(r2.err, /did not touch the pre-push hook \(hooks directory is in the work tree \(committed\)\)/);
-  assert.match(r2.err, /command -v airspace >\/dev\/null && airspace hook-git post-commit/);
+  assert.match(r2.err, /git rev-parse --git-common-dir\)\/airspace\/bin\/airspace"; \[ -x "\$w" \] && "\$w" hook-git post-commit/);
+  assert.ok(!r2.err.includes(repo), 'the suggested line holds no machine path');
+});
+
+test('the line init suggests for a committed hooks dir works when pasted (real push)', { skip }, async (t) => {
+  const { m, url } = await startMock();
+  t.after(() => m.close());
+  const o = makeOrigin();
+  const repo = o.clone('hugo', 'feat/AIR-5-husky');
+  sh(repo, ['config', 'core.hooksPath', '.githooks']);
+  const env = { AIRSPACE_CONFIG_DIR: tmpDir(), AIRSPACE_KIND: 'agent' };
+  const r = await cli(['init', '--server', url, '--token-stdin', '--no-claude', '--repo-id', 'local/origin'], { cwd: repo, env, stdin: 'tok-alpha-123456' });
+  assert.equal(r.code, 0, r.err);
+  const line = r.err.match(/add this line to \S+pre-push:\n {4}(.+)/)[1];
+  fs.mkdirSync(path.join(repo, '.githooks'));
+  fs.writeFileSync(path.join(repo, '.githooks', 'pre-push'), `#!/bin/sh\n${line}\n`, { mode: 0o755 });
+  const sha = sh(repo, ['rev-parse', 'HEAD']);
+  const { execFile } = await import('node:child_process');
+  await new Promise((res, rej) =>
+    execFile('git', ['push', '-q', 'origin', 'HEAD'], { cwd: repo, env: { ...process.env, ...env, GIT_CONFIG_NOSYSTEM: '1' } }, (e, _o, err) => (e ? rej(new Error(err)) : res())),
+  );
+  assert.ok(m.requests.some((q) => q.route === '/ingest' && JSON.parse(q.body).session.headSha === sha && !JSON.parse(q.body).session.dirty), 'clean sync of the pushed sha');
 });
 
 test('init leaves a Python hook alone (git push keeps working) and warns', { skip }, async () => {
