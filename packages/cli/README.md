@@ -14,7 +14,7 @@ git add .airspace.json && git commit -m "Add Airspace config"
 `init` writes `.airspace.json` (repo id, base branch, generated-file globs), which you commit. It stores the server URL and token in `~/.config/airspace/credentials.json` (mode 600, never in the repo). It also installs:
 
 - **git hooks** (post-commit, post-checkout, post-merge, post-rewrite: background sync; pre-push: syncs the exact pushed SHA so merge clearance can check it, in at most 5 s). Our lines go right after the shebang of an existing shell hook, which keeps everything else, and pre-push passes git's stdin on to the rest of your hook. Hooks never block git.
-- **Claude Code hooks** in `.claude/settings.local.json`: `hook-pre-edit` on Read/Edit/Write gives the nudge (and keeps a long read-only session alive), and `hook-post-edit` starts a debounced sync after edits.
+- **Claude Code hooks** in `.claude/settings.local.json`: `hook-pre-edit` on Read/Edit/Write gives the nudge (and keeps a long read-only session alive), `hook-post-edit` starts a debounced sync after edits, and `hook-session-start` puts the briefing (`airspace brief`) into a new session's context when something is nearby. It is silent otherwise, and its radar refresh is capped at 1.5 s.
 
 Hooks run through `.git/airspace/bin/airspace`, a small wrapper. It uses the Node that ran `init`, then `node` on PATH, then `airspace` on PATH. If you move this checkout, run `init` again. Re-running `init` changes nothing otherwise. `--no-git-hooks` and `--no-claude` skip the hooks. `--cli airspace` makes the hooks call a globally installed binary.
 
@@ -26,6 +26,7 @@ The base branch (`main`) is never tracked as work: `sync` does nothing there and
 
 ```sh
 airspace intent "Add jitter to retry backoff" --issue AIR-7   # one line, once per branch
+airspace brief                                                # ≤ 300 tokens: what matters to this branch, ranked
 airspace status                                               # who else is working where, overlaps, decisions, merge plan
 airspace sync                                                 # hooks do this for you; ≥ 30 s apart, delta only
 airspace clearance                                            # would a merge be allowed right now?

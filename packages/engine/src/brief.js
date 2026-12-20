@@ -30,6 +30,7 @@ const normBranch = (b) =>
   String(b ?? '')
     .trim()
     .replace(/^refs\/heads\//, '')
+    .replace(/^refs\/remotes\/[^/]+\//, '')
     .replace(/^origin\//, '');
 
 const basePath = (h) => h.oldPath ?? h.path;
@@ -50,6 +51,30 @@ function pathMatcher(paths) {
 function shorten(s, max) {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Long paths keep their first directory and last two parts: `src/…/retry/backoff.c`. */
+function shortPaths(line) {
+  return line.replace(/[\w.@+-]+(?:\/[\w.@+-]+){3,}/g, (p) => {
+    if (p.length <= 40) return p;
+    const parts = p.split('/');
+    return `${parts[0]}/…/${parts.slice(-2).join('/')}`;
+  });
+}
+
+/** `line`, else with short paths, else clipped with "…", within `budget` tokens; null if hopeless. */
+function fitLine(line, budget) {
+  if (estimateTokens(line) <= budget) return line;
+  const short = shortPaths(line);
+  if (estimateTokens(short) <= budget) return short;
+  if (budget < 12) return null;
+  let n = Math.floor(budget * 3.5);
+  let out = `${short.slice(0, n).trimEnd()}…`;
+  while (n > 0 && estimateTokens(out) > budget) {
+    n -= 4;
+    out = `${short.slice(0, n).trimEnd()}…`;
+  }
+  return n > 0 ? out : null;
 }
 
 /** "bob-codex [AIR-9 feat/AIR-9-caps]", "(human)" when a person. */
@@ -97,7 +122,7 @@ const pairKey = (a, b, path) => `${[a, b].sort().join('\u0000')}\u0000${path}`;
 
 /**
  * brief(radar, {sessionId?, branch?, issueKey?, paths?, maxTokens?})
- *   → {text, tokens, truncated, omitted, subject: string[]}
+ *   → {text, tokens, truncated, omitted, subject: string[], overlaps, openDecisions}
  *
  * The subject is the session with `sessionId`, else the live session on `branch`, else every
  * live session on `issueKey`. With no subject, `paths` (array or comma-separated string)
@@ -263,10 +288,13 @@ export function brief(radar, opts = {}) {
   const footer = (n) => `+${n} more: airspace status (or airspace-check with paths)`;
   const reserve = estimateTokens(footer(items.length)) + 1;
   for (let i = 0; i < items.length; i++) {
-    const cost = estimateTokens(items[i].line) + 1;
     const last = i === items.length - 1;
+    const room = maxTokens - used - (last ? 0 : reserve);
+    // The most important line must not vanish into "+1 more": shorten it to fit.
+    const line = i === 0 ? fitLine(items[i].line, room - 1) : items[i].line;
+    const cost = line == null ? Infinity : estimateTokens(line) + 1;
     if (used + cost + (last ? 0 : reserve) <= maxTokens) {
-      lines.push(items[i].line);
+      lines.push(line);
       used += cost;
     } else {
       omitted = items.length - i;
@@ -275,5 +303,5 @@ export function brief(radar, opts = {}) {
   }
   if (omitted) lines.push(footer(omitted));
   const text = lines.join('\n');
-  return { text, tokens: estimateTokens(text), truncated: omitted > 0, omitted, subject: [...S] };
+  return { text, tokens: estimateTokens(text), truncated: omitted > 0, omitted, subject: [...S], overlaps: overlapCount, openDecisions: openCount };
 }
