@@ -101,7 +101,16 @@ test('errors: no Blocks type, unreadable link id, server error', async () => {
   // the second read of AIR-1 (after creating) is overridden to show no links
   await assert.rejects(run(j2, { edges: [{ from: 's1', to: 's2' }] }, []), /could not read its id/);
 
+  // A persistent 500 surfaces after the bounded retries (D67: idempotent calls retry 5xx).
   const j3 = setup();
-  j3.overrides.push({ match: (m) => m === 'DELETE', respond: (res) => res(500, {}) });
+  for (let i = 0; i < 5; i++) j3.overrides.push({ match: (m) => m === 'DELETE', respond: (res) => res(500, {}) });
   await assert.rejects(run(j3, { edges: [] }, [{ id: '1', outward: 'AIR-1', inward: 'AIR-2' }]), (e) => e.status === 500 && /DELETE \/rest\/api\/3\/issueLink\/1 failed with 500$/.test(e.message));
+  // 1 + 2 + 4 s of back-off; the next 8 s wait would pass the 8 s retry budget.
+  assert.equal(j3.calls.filter((c) => c.method === 'DELETE').length, 4, 'first try + 3 retries');
+
+  // A single transient 500 on the DELETE is retried and the sync goes through.
+  const j4 = setup();
+  j4.overrides.push({ match: (m) => m === 'DELETE', respond: (res) => res(500, {}) });
+  const r4 = await run(j4, { edges: [] }, [{ id: '1', outward: 'AIR-1', inward: 'AIR-2' }]);
+  assert.equal(r4.removed.length, 1);
 });
