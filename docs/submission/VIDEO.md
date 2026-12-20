@@ -52,7 +52,7 @@ Where the five judging criteria show up:
 **Edit and upload**
 - [ ] Final length under 5:00. Check that 0:00–3:05 still tells the whole story on its own.
 - [ ] No music, or royalty-free music only. No copyrighted music, logos or footage. Atlassian product UI is fine, as it's the platform we build on.
-- [ ] Burned-in captions or an uploaded subtitle file (the narration column is the script).
+- [ ] Captions: on YouTube, Subtitles → Add → **Upload file → Without timing** with [`VIDEO-transcript.txt`](VIDEO-transcript.txt) (the narration column, 615 words ≈ 4:06 at 150 wpm), and YouTube times it to the audio. If the spoken words changed, edit the file first.
 - [ ] Upload to YouTube as **Public** (not Unlisted, not Private). Open the link in a logged-out window to check it plays (the P9.1 exit criterion).
 - [ ] Put the link in the Devpost form (P9.4) and the README.
 
