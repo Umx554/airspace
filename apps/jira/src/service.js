@@ -444,7 +444,9 @@ export function createService({
           const r = await analyseAndSync(repoId, now, { bump: touched.has(repoId) ? 'always' : 'ifChanged', fresh: false });
           evaluated.push({ repoId, events: r.events.length, version: r.version });
         } catch (e) {
-          errors.push(`${repoId}: ${e?.message ?? e}`);
+          // The admin route returns this list: no driver/SQL text in it, the log has the detail.
+          console.error('scheduled: analysis failed', repoId, e?.code ?? '', e?.message ?? e);
+          errors.push(`${repoId}: analysis failed${e?.code ? ` (${String(e.code).slice(0, 40)})` : ''}`);
         }
       }
       return { expired: expired.length, purged: purged.length, purgedDecisions: oldDecisions.length, evaluated, errors };
