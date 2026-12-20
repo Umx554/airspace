@@ -118,8 +118,12 @@ export function createMcpTools({ service, store }) {
 
   /** The repo the caller means: given (as id or URL), else the only one on the site. */
   async function repoFor(given, { create = false, newRepo = false } = {}) {
-    const ids = await store.listRepoIds();
+    const all = await store.listRepoIds();
     const want = normRepoInput(given);
+    if (want && all.includes(want)) return want;
+    // The UI demo repo (demo/…, D65) is not a real repo: it never counts as the site's one repo
+    // or as an existing repo when a real one is declared.
+    const ids = all.filter((id) => !id.startsWith('demo/'));
     if (!want) {
       if (ids.length === 1) return ids[0];
       throw new ToolError(ids.length ? `repo required, one of: ${ids.slice(0, 10).join(', ')}` : 'repo required (no repos yet)');

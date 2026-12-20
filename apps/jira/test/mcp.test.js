@@ -402,3 +402,17 @@ test('#70 nits: re-declare keeps baseBranch; ids keys accept ./; declare survive
   assert.equal(again.error, undefined, JSON.stringify(again));
   assert.equal((await app.store.getSession(a.sessionId)).intent, 'x3');
 });
+
+test('the UI demo repo (demo/…) never blocks or hijacks the real repo', async () => {
+  const { callJson } = await setup();
+  await callJson('airspace-declare', { repo: 'demo/airspace-demo', branch: 'feat/demo' });
+  // a real repo is still the "first" one: no newRepo needed
+  const d = await callJson('airspace-declare', { repo: REPO, branch: 'feat/x', intent: 'real' });
+  assert.equal(d.error, undefined);
+  assert.equal(d.repo, REPO);
+  // and it is the one-repo default
+  const b = await callJson('airspace-check', { paths: 'a.js', branch: 'feat/x' });
+  assert.equal(b.repo, REPO);
+  // the demo repo is still reachable by its exact id
+  assert.equal((await callJson('airspace-check', { repo: 'demo/airspace-demo', paths: 'a.js' })).repo, 'demo/airspace-demo');
+});
