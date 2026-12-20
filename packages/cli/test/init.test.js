@@ -112,7 +112,8 @@ test('init writes .airspace.json, stores the token outside the repo, installs ho
   assert.match(fs.readFileSync(path.join(hooksDir, 'post-commit'), 'utf8'), /^#!\/bin\/sh\n# >>> airspace >>>[\s\S]*# <<< airspace <<<\necho user-hook\n$/);
   assert.match(fs.readFileSync(path.join(hooksDir, 'pre-push'), 'utf8'), /hook-git pre-push "\$@" < "\$__airspace_in" \|\| true/);
   // Hooks call the per-repo wrapper (survives a Node upgrade), never a bare versioned node path.
-  const wrapper = path.join(repo, '.git', 'airspace', 'bin', 'airspace');
+  // git reports the real path; on macOS os.tmpdir() is under the /var -> /private/var symlink.
+  const wrapper = path.join(fs.realpathSync(repo), '.git', 'airspace', 'bin', 'airspace');
   assert.ok(fs.statSync(wrapper).mode & 0o100);
   assert.ok(fs.readFileSync(path.join(hooksDir, 'pre-push'), 'utf8').includes(`'${wrapper}' hook-git pre-push`));
   const settings = JSON.parse(fs.readFileSync(path.join(repo, '.claude/settings.local.json'), 'utf8'));
