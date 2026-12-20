@@ -296,6 +296,20 @@ describe('reconcile', () => {
     assert.deepEqual(again.events, []);
   });
 
+  test('DECIDED does not go STALE once one side merged (the decision was carried out, D69)', () => {
+    const o = ov('s1', 's2', 'p', ['x'], ['y']);
+    const created = reconcile([], [o], sessions, {}, T0).decisions[0];
+    const decided = decide(created, { choice: 'A_FIRST', now: T0 + 1 });
+    const merged = { ...sessions, s1: sess('s1', { mergedAt: T0 + 2 }) };
+    // s2 rebases onto s1: its lines change, but nobody is re-asked
+    const r = reconcile([decided], [ov('s1', 's2', 'p', ['x'], ['y2'])], merged, {}, T0 + 3);
+    assert.equal(r.decisions[0].state, 'DECIDED');
+    assert.deepEqual(r.events, []);
+    // both merged → CLOSED as before
+    const both = { ...merged, s2: sess('s2', { kind: 'human', lead: 'lead-h', mergedAt: T0 + 4 }) };
+    assert.equal(reconcile(r.decisions, [], both, {}, T0 + 5).decisions[0].state, 'CLOSED');
+  });
+
   test('overlap gone: fallback to fpsBySession, unchanged when pinned fps still present', () => {
     const o = ov('s1', 's2', 'p', ['x'], ['y']);
     const decided = decide(reconcile([], [o], sessions, {}, T0).decisions[0], { choice: 'B_FIRST', now: T0 });
