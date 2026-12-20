@@ -93,7 +93,7 @@ Airspace's five tools (`airspace-declare`, `airspace-brief`, `airspace-check`, `
 ### 1. An admin exposes the tools (do this first)
 
 1. Open [Atlassian Administration](https://admin.atlassian.com) → **Apps** → **Sites** → your site → **Connected apps**.
-2. Open the Airspace app. Its registered name is **airspace-spike-mcp**, with no "(DEVELOPMENT)" suffix. Go to **Actions → View app details → Tools** (the label may be "Tools selection").
+2. Open the Airspace app. It is listed as **Airspace** (pick the entry without a "(DEVELOPMENT)" suffix). Go to **Actions → View app details → Tools** (the label may be "Tools selection").
 3. Turn on "**Expose tools to MCP-compatible apps**" and the five `airspace-*` tools, then save.
 
 **This must happen before anyone authenticates (step 3).** An OAuth connection made before the tools were exposed does not get them. If that happened, see Troubleshooting.
