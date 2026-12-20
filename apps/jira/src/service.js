@@ -48,6 +48,10 @@ export function enrichReasons(reasons = [], { decisions = [], sessionsById = {} 
   });
 }
 
+/** Repos whose ids start with `demo/` hold the simulated demo scenario (P5.5). */
+export const DEMO_PREFIX = 'demo/';
+export const isDemoRepo = (id) => typeof id === 'string' && id.toLowerCase().startsWith(DEMO_PREFIX);
+
 /** Repo ids are compared case-insensitively: stored lowercase (D41). */
 export const normRepoId = (id) => (typeof id === 'string' ? id.trim().toLowerCase() : id);
 /** Branch names from git, Bitbucket or a remote ref compare equal: refs/heads/x, origin/x, x. */
@@ -96,18 +100,35 @@ export function createService({
   jiraModules = async () => null,
   requestJira = null,
   newSalt = () => randomBytes(16).toString('hex'),
+  getSettings = null,
 }) {
-  const ttlMs = Number(env.SESSION_TTL_MIN) > 0 ? Number(env.SESSION_TTL_MIN) * MINUTE : DEFAULTS.sessionTtlMs;
+  const envTtlMs = Number(env.SESSION_TTL_MIN) > 0 ? Number(env.SESSION_TTL_MIN) * MINUTE : DEFAULTS.sessionTtlMs;
+  // `policy` is live: refreshed from the admin settings (P5.4) before every analysis.
   const policy = { unknown: String(env.UNKNOWN_POLICY ?? '').toLowerCase() === 'block' ? 'BLOCK' : 'ALLOW' };
+  let generatedGlobs = [];
+  let ttlMs = envTtlMs;
+  async function refreshSettings() {
+    if (!getSettings) return;
+    try {
+      const st = await getSettings();
+      if (st?.unknownPolicy === 'BLOCK' || st?.unknownPolicy === 'ALLOW') policy.unknown = st.unknownPolicy;
+      generatedGlobs = Array.isArray(st?.noiseGlobs) ? st.noiseGlobs : [];
+      ttlMs = Number(st?.sessionTimeoutMin) > 0 ? Number(st.sessionTimeoutMin) * MINUTE : envTtlMs;
+    } catch (e) {
+      console.warn('settings unavailable', e?.message ?? e);
+    }
+  }
 
   const checkRepoScope = (client, repoId) => {
     if (client?.repoId && normRepoId(client.repoId) !== repoId) throw new HttpError(403, { error: 'forbidden' });
   };
 
-  async function analyseAndSync(repoId, now, { bump = 'ifChanged', force = false, extraEvents = [] } = {}) {
-    const result = await runAnalysis(store, repoId, { now, bump, policy });
+  async function analyseAndSync(repoId, now, { bump = 'ifChanged', force = false, extraEvents = [], fresh = true } = {}) {
+    if (fresh) await refreshSettings();
+    const result = await runAnalysis(store, repoId, { now, bump, policy, generatedGlobs });
     if (extraEvents.length) result.events = [...result.events, ...extraEvents];
-    const mods = await jiraModules();
+    // The demo scenario (P5.5) never touches Jira: no decision issues, no Blocks links.
+    const mods = isDemoRepo(repoId) ? null : await jiraModules();
     let jira = { issues: 'skipped', links: 'skipped', errors: [] };
     if (mods && requestJira) {
       const repo = await store.getRepo(repoId);
@@ -140,6 +161,9 @@ export function createService({
 
   return {
     policy,
+
+    /** Re-run the engine on a repo's stored metadata (demo scenario, UI). */
+    analyse: (repoId, opts = {}) => analyseAndSync(repoId, clock(), { bump: 'always', ...opts }),
 
     async ingest(client, body) {
       const now = clock();
@@ -404,6 +428,7 @@ export function createService({
     async scheduled({ budgetMs = 40_000 } = {}) {
       const t0 = clock();
       const now = t0;
+      await refreshSettings();
       const expired = await store.expireSessions(now - ttlMs, now);
       const purged = await store.purgeSessions(now - DEFAULTS.purgeAfterMs);
       const oldDecisions = await store.closedDecisionIdsBefore(now - DEFAULTS.purgeAfterMs);
@@ -416,7 +441,7 @@ export function createService({
       for (const repoId of repos) {
         if (clock() - t0 > budgetMs) break;
         try {
-          const r = await analyseAndSync(repoId, now, { bump: touched.has(repoId) ? 'always' : 'ifChanged' });
+          const r = await analyseAndSync(repoId, now, { bump: touched.has(repoId) ? 'always' : 'ifChanged', fresh: false });
           evaluated.push({ repoId, events: r.events.length, version: r.version });
         } catch (e) {
           errors.push(`${repoId}: ${e?.message ?? e}`);
