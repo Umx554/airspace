@@ -19,7 +19,7 @@ What Airspace is, in one line: it shows who (agents and people) is changing whic
 
 ### 1. Install
 
-1. Open the install link: **INSTALL_LINK_TBD**
+1. Open the install link: [**Install Airspace**](https://developer.atlassian.com/console/install/322bfdcd-0c4e-4284-99b9-858c0a6e8b80?signature=AYABeGtdSODKkSaov0iKMmrlpS0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBCiuu2cuIG2HMpoReO6JPhAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDMcpW8WvHJcvLxwtCAIBEIA7%2FUsFZ272hgwAkk%2BUQNyyFsupBtyorPB9MYmd0hyg7cEJfwCyZ36khYhq3n5jTGavb8XDtuG44H4JjZ0AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHaUcQs%2FaBN790WxkSSnqsGAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMW3mh5ggA51dA0dyCAgEQgDv2u%2F7R4te0C%2FmtoH4THp7vwLk372Hk5csYO%2BG%2BysKZBJiK4H7ZJBJM3KhD%2BFsqnbgHu0OlsdgPaeotyQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASzT9OE4sETC5EYzz%2FEcw38AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAyxBYUSoQLy6BvLHewCARCAO%2BSXtpRx%2BkcCgzwNYHcVC2UFsmlrBmtp%2Brd8uDCcmG%2Bupcf31vMtpJwpj3NunuxNmiJ83l%2BH3q5Qq4G2AgAAAAAMAAAQAAAAAAAAAAAAAAAAALm74KlUz1BZrxs5%2Bbr0jE3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKSUbe6iOY%2FAR2EL5pCWhhs2%2FJcl21WEe3bktzTu6FxTD9taVeFL8MyKgIr8yyAGX6un1Vaj54PHnOz2xO%2F6JUNR2M%3D&product=jira)
 2. Choose your site and approve the requested permissions:
    - read and write Jira work: decision issues and links
    - read users: owner names
@@ -143,6 +143,9 @@ Tool answers are compact text or JSON. An answer of `{"error": …}` names the i
 - **Bitbucket merge check** ([apps/bitbucket-check](../apps/bitbucket-check/README.md)): a second Forge app that shows ✅/❌ with the reasons on Bitbucket pull requests. A *Required* (blocking) check needs Bitbucket Premium. On Free and Standard it is recommended only. It is configured with App 1's web-trigger URL and shared secret, so it is shown in our demo video rather than installed by link.
 
 ## Troubleshooting
+
+> The very first time the Airspace page opens on a new site it can take up to ~30 seconds (the app warms up and creates its database tables). After that it loads in a few seconds.
+
 
 | Symptom | Fix |
 |---|---|
