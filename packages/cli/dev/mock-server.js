@@ -247,7 +247,7 @@ export function createMockServer({ tokens = ['test-token'], now = () => Date.now
       const url = new URL(req.url, 'http://x');
       const route = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : url.pathname;
       const token = tokenOf(req);
-      requests.push({ method: req.method, route, query: url.search, body: raw, authorized: !!token });
+      requests.push({ method: req.method, route, query: url.search, requestHeaders: { ...req.headers }, body: raw, authorized: !!token });
       if (!token) {
         res.setHeader('www-authenticate', 'Bearer');
         return json(res, 401, { error: 'unauthorized' });

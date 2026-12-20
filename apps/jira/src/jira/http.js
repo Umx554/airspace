@@ -1,4 +1,4 @@
-// http.js — one place for Jira REST calls: JSON bodies, 429 back-off, clear errors.
+// http.js — one place for Jira REST calls: JSON bodies, 429/5xx back-off, clear errors.
 //
 // All Jira I/O goes through an injected `requestJira(path, {method, headers, body})` that returns a
 // fetch-like response `{status, ok, json(), headers?}`. In Forge the adapter is
@@ -7,6 +7,22 @@
 
 export const DEFAULT_MAX_RETRIES = 4;
 export const MAX_RETRY_WAIT_MS = 30_000;
+/**
+ * Total back-off one client may sleep (D67). Jira sync runs inside the web-trigger invocation that
+ * answers the CLI (15 s client timeout, 5 s in pre-push), so a long Retry-After must not hold it:
+ * past the budget the call fails, the decision keeps jira_key NULL and the scheduled job retries.
+ */
+export const DEFAULT_RETRY_BUDGET_MS = 8_000;
+/** Statuses retried for any method: rate limited, or not processed (503). */
+const RETRY_ANY = new Set([429, 503]);
+/** Also retried when repeating the request is harmless (a POST could create a duplicate issue). */
+const RETRY_IDEMPOTENT = new Set([500, 502, 504]);
+const IDEMPOTENT = new Set(['GET', 'HEAD', 'PUT', 'DELETE']);
+
+/** Whether a response status is worth retrying for this method. */
+export function retryable(method, status) {
+  return RETRY_ANY.has(status) || (RETRY_IDEMPOTENT.has(status) && IDEMPOTENT.has(String(method).toUpperCase()));
+}
 
 const realSleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -41,11 +57,15 @@ async function readJson(res) {
 
 /**
  * Build a JSON client around `requestJira`.
+ * @param {{sleep?:Function, maxRetries?:number, retryBudgetMs?:number}} [o]
+ *   retryBudgetMs: total sleep across all calls of this client (default DEFAULT_RETRY_BUDGET_MS).
  * @returns {(method:string, path:string, body?:object, opts?:{allow?:number[]}) => Promise<{status:number, data:any}>}
- *   Throws JiraError for non-2xx statuses not listed in `allow`. 429 is retried (Retry-After, bounded).
+ *   Throws JiraError for non-2xx statuses not listed in `allow`. 429 and 503 are retried for any
+ *   method, 500/502/504 for idempotent ones (Retry-After, else exponential back-off; bounded).
  */
-export function jiraClient(requestJira, { sleep = realSleep, maxRetries = DEFAULT_MAX_RETRIES } = {}) {
+export function jiraClient(requestJira, { sleep = realSleep, maxRetries = DEFAULT_MAX_RETRIES, retryBudgetMs = DEFAULT_RETRY_BUDGET_MS } = {}) {
   if (typeof requestJira !== 'function') throw new Error('requestJira function required');
+  let budget = retryBudgetMs ?? DEFAULT_RETRY_BUDGET_MS;
   return async function call(method, path, body, { allow = [] } = {}) {
     const opts = { method, headers: { Accept: 'application/json' } };
     if (body !== undefined) {
@@ -54,9 +74,13 @@ export function jiraClient(requestJira, { sleep = realSleep, maxRetries = DEFAUL
     }
     for (let attempt = 0; ; attempt++) {
       const res = await requestJira(path, opts);
-      if (res.status === 429 && attempt < maxRetries) {
-        await sleep(retryAfterMs(res, attempt));
-        continue;
+      if (retryable(method, res.status) && !allow.includes(res.status) && attempt < maxRetries) {
+        const wait = retryAfterMs(res, attempt);
+        if (wait <= budget) {
+          budget -= wait;
+          await sleep(wait);
+          continue;
+        }
       }
       const data = await readJson(res);
       if (res.ok || allow.includes(res.status)) return { status: res.status, data };

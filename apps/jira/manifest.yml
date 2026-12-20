@@ -1,4 +1,26 @@
 modules:
+  jira:projectPage:
+    - key: airspace-project-page
+      title: Airspace
+      resource: project-page
+      render: native
+      resolver:
+        function: ui
+  jira:issuePanel:
+    - key: airspace-issue-panel
+      title: Airspace
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: issue-panel
+      render: native
+      resolver:
+        function: ui
+  jira:adminPage:
+    - key: airspace-admin-page
+      title: Airspace settings
+      resource: admin-page
+      render: native
+      resolver:
+        function: ui
   sql:
     - key: main
       engine: mysql
@@ -13,6 +35,8 @@ modules:
       function: scheduled
       interval: fiveMinute
   function:
+    - key: ui
+      handler: index.ui
     - key: api
       handler: index.api
     - key: scheduled
@@ -217,6 +241,13 @@ modules:
           type: string
           required: false
           description: "Optional salted identifier hashes per hunk - path:start=h1,h2;... (16 hex chars each)."
+resources:
+  - key: project-page
+    path: src/frontend/projectPage.jsx
+  - key: issue-panel
+    path: src/frontend/issuePanel.jsx
+  - key: admin-page
+    path: src/frontend/adminPage.jsx
 permissions:
   scopes:
     - storage:app

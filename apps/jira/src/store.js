@@ -205,7 +205,11 @@ export function createStore(exec) {
     },
     /** Active sessions whose last heartbeat is older than `cutoff` → expired. Returns their ids. */
     async expireSessions(cutoff, now) {
-      const rows = await exec("SELECT id, repo_id FROM sessions WHERE status = 'active' AND heartbeat < ?", [cutoff]);
+      // The simulated demo scenario (repo `demo/…`, P5.5) never expires; Reset demo removes it.
+      const rows = await exec(
+        "SELECT id, repo_id FROM sessions WHERE status = 'active' AND heartbeat < ? AND repo_id NOT LIKE 'demo/%'",
+        [cutoff],
+      );
       if (!rows.length) return [];
       for (const part of chunks(rows)) {
         await exec(`UPDATE sessions SET status = 'expired', expired_at = ? WHERE id IN (${part.map(() => '?').join(', ')})`, [
@@ -359,8 +363,27 @@ export function createStore(exec) {
       );
       return rows.map((r) => r.branch);
     },
+    /** Branches cleared as UNKNOWN (pushed without a session) with when they were last seen (FR11). */
+    async unknownActivity(repoId) {
+      const rows = await exec(
+        "SELECT branch, MAX(at) AS last_at FROM clearances WHERE repo_id = ? AND verdict = 'UNKNOWN' GROUP BY branch ORDER BY branch",
+        [repoId],
+      );
+      return rows.map((r) => ({ branch: r.branch, at: num(r.last_at) }));
+    },
     async purgeClearances(cutoff) {
       await exec('DELETE FROM clearances WHERE at < ?', [cutoff]);
+    },
+
+    /** Remove every row of one repo (Reset demo). */
+    async deleteRepoData(repoId) {
+      const ids = (await exec('SELECT id FROM sessions WHERE repo_id = ?', [repoId])).map((r) => r.id);
+      for (const part of chunks(ids)) {
+        if (part.length) await exec(`DELETE FROM hunks WHERE session_id IN (${part.map(() => '?').join(', ')})`, part);
+      }
+      for (const t of ['sessions', 'overlaps', 'decisions', 'clearances']) await exec(`DELETE FROM ${t} WHERE repo_id = ?`, [repoId]);
+      for (const t of ['radar_ver', 'jira_links']) await exec(`DELETE FROM ${t} WHERE repo_id = ?`, [repoId]);
+      await exec('DELETE FROM repos WHERE id = ?', [repoId]);
     },
 
     // ---- Jira "Blocks" links (as last returned by syncBlocksLinks) ----

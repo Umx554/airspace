@@ -38,9 +38,9 @@ export const planHash = (plan) =>
  * Load → analyse → persist. Returns everything callers (radar, clear, Jira sync) need.
  * @param {object} store createStore()
  * @param {string} repoId
- * @param {{now:number, bump?:'always'|'ifChanged', policy?:object}} o
+ * @param {{now:number, bump?:'always'|'ifChanged', policy?:object, generatedGlobs?:string[]}} o
  */
-export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', policy = {} }) {
+export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', policy = {}, generatedGlobs = [] }) {
   const [all, hunksBySession, stored, prevVer] = await Promise.all([
     store.listSessions(repoId),
     store.hunksByActiveSession(repoId),
@@ -58,6 +58,7 @@ export async function runAnalysis(store, repoId, { now, bump = 'ifChanged', poli
     decisions: stored.map(strip),
     now,
     policy,
+    generatedGlobs,
   });
   // Decisions on expired sessions are carried through by the engine untouched; a decision whose
   // session was purged (7 days after it ended) can never be resolved, so it closes.
