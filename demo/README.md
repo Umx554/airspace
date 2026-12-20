@@ -15,7 +15,7 @@ Both edits hit the same line of `src/http/retry.js`. Without Airspace, this turn
 4. The Claude Code pre-edit hook **nudges** alice-claude before it edits those lines.
 5. `airspace clearance`: nobody may merge while the decision is open.
 6. The owner **decides**: bob's cap first. The merge plan follows: bob is **CLEARED**, alice is **BLOCKED (ORDER)**.
-7. Bob merges. Alice rebases onto the cap and resolves the conflict as decided (jitter inside the cap). Her lines changed since the decision, so Airspace re-asks the owner, who confirms (decisions are pinned to the code).
+7. Bob merges. Alice rebases onto the cap and resolves the conflict as decided (jitter inside the cap). Her lines changed in the rebase, but the decided order has been followed, so Airspace does not ask the owner again (D69). If the code moves or widens while both branches are still open, the decision goes stale and is re-asked.
 8. Alice is **CLEARED** and merges. The script ends with `Done: CLEARED`.
 
 ## Run it
@@ -59,5 +59,5 @@ Record with `DEMO_PAUSE=3 demo/run.sh --live --decide-in-jira` (or `--local`), J
 | 10 | Jira decision issue | "The owner decides in Jira: the cap goes first, and jitter goes on top of it." |
 | 11 | status, clearance | "Now there is a merge plan. bob is cleared; alice is blocked, with the reason: order." |
 | 12–13 | merge, rebase | "bob merges. alice rebases, and the conflict is no surprise: she already knows to put the jitter inside the cap." |
-| 14–15 | re-ask, CLEARED | "Her lines changed after the decision, so Airspace asks the owner to confirm, because decisions are pinned to the code. One click, and alice is cleared." |
+| 14 | alice asks again, CLEARED | "Her rebase changed those lines, but she followed the decision, so nobody is asked twice. alice is cleared." |
 | end | `Done: CLEARED`, git graph | "Both changes merged, in the decided order. The conflict became a decision, made early, by the right person." |
