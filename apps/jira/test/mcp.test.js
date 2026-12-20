@@ -55,7 +55,8 @@ test('manifest: five airspace-* tools, no spike-echo, inputs string/integer/bool
 });
 
 test('parseHunks: compact string → metadata hunks; ids; errors', () => {
-  assert.deepEqual(parseHunks('src/a.c:40-3; src/a.c:12-0;b.txt:7;;./c.js:1-2'), [
+  const noFp = (hs) => hs.map(({ fp, ...h }) => (assert.match(fp, /^[0-9a-f]{16}$/), h));
+  assert.deepEqual(noFp(parseHunks('src/a.c:40-3; src/a.c:12-0;b.txt:7;;./c.js:1-2')), [
     { path: 'src/a.c', oldStart: 40, oldLen: 3, newStart: 40, newLen: 3, ids: [] },
     { path: 'src/a.c', oldStart: 12, oldLen: 0, newStart: 12, newLen: 1, ids: [] },
     { path: 'b.txt', oldStart: 7, oldLen: 1, newStart: 7, newLen: 1, ids: [] },
@@ -128,7 +129,8 @@ test('Gate 4 flow without a CLI: declare → report overlapping a CLI session �
   assert.equal(r.overlaps.HIGH, 1);
   const stored = await app.store.hunksByActiveSession(REPO);
   assert.deepEqual(stored[d.sessionId].map((h) => [h.path, h.oldStart, h.oldLen]).sort(), [['src/billing.js', 12, 2], ['src/other.js', 1, 1]]);
-  assert.ok(stored[d.sessionId].every((h) => h.fp == null), 'no fingerprints from MCP reports');
+  // No content fingerprints (no source reaches the server): a stand-in hash of the range (#70).
+  for (const h of stored[d.sessionId]) assert.equal(h.fp, parseHunks(`${h.path}:${h.oldStart}-${h.oldLen}`)[0].fp);
 
   // brief: names the neighbour, ≤ 300 tokens
   const b = await call('airspace-brief', { sessionId: d.sessionId });
@@ -227,7 +229,7 @@ test('a CLI session cannot be written through MCP', async () => {
   const { app, callJson } = await setup();
   const { id } = await cliSession(app);
   const r = await callJson('airspace-report', { sessionId: id, hunks: 'a.js:1-1' });
-  assert.match(r.error, /belongs to someone else/);
+  assert.match(r.error, /this is a CLI session/);
 });
 
 test('validation errors come back as {"error"} strings', async () => {
@@ -242,7 +244,8 @@ test('validation errors come back as {"error"} strings', async () => {
   assert.match((await callJson('airspace-declare', { repo: REPO, branch: 'x', intent: 'i'.repeat(281) })).error, /longer than 280/);
   assert.match((await callJson('airspace-declare', { repo: REPO, branch: { a: 1 } })).error, /must be a string/);
   await callJson('airspace-declare', { repo: REPO, branch: 'x' });
-  await callJson('airspace-declare', { repo: 'github.com/acme/other', branch: 'x' });
+  assert.match((await callJson('airspace-declare', { repo: 'github.com/acme/other', branch: 'x' })).error, /newRepo/);
+  await callJson('airspace-declare', { repo: 'github.com/acme/other', branch: 'x', newRepo: true });
   assert.match((await callJson('airspace-brief', {})).error, /one of: /);
   assert.match((await callJson('airspace-brief', { repo: 'github.com/nope/nope' })).error, /unknown repo/);
   assert.equal(typeof (await call('airspace-brief', { repo: 'acme/other' })), 'string', 'suffix match');
@@ -309,4 +312,93 @@ test('POST /admin/mcp runs a tool as an account (admin secret only)', async () =
   assert.equal(r.status, 404);
   r = await app.call('POST', '/admin/mcp', { headers: admin, body: { tool: 'airspace-brief' } });
   assert.equal(r.status, 400);
+});
+
+// ---- #70: post-merge review of #64 ----
+
+const adm = (app) => ({ 'X-Admin-Secret': [app.env.ADMIN_SECRET] });
+const decisionsOf = async (app) => (await app.service.radar(null, { repo: REPO })).decisions;
+
+test('#70.1 MCP decisions go STALE when the reported range changes, not on an identical re-report', async () => {
+  const { app, callJson } = await setup();
+  const a = await callJson('airspace-declare', { repo: REPO, branch: 'feat/AIR-1-a', issueKey: 'AIR-1', intent: 'one' }, ALICE);
+  const b = await callJson('airspace-declare', { repo: REPO, branch: 'feat/AIR-2-b', issueKey: 'AIR-2', intent: 'two' }, BOB);
+  await callJson('airspace-report', { repo: REPO, sessionId: a.sessionId, hunks: 'src/x.js:10-5' }, ALICE);
+  await callJson('airspace-report', { repo: REPO, sessionId: b.sessionId, hunks: 'src/x.js:12-2' }, BOB);
+  const [d] = await decisionsOf(app);
+  assert.equal(d.state, 'OPEN');
+  const r = await app.call('POST', '/admin/decide', { headers: adm(app), body: { decisionId: d.id, choice: 'A_FIRST' } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  // Same ranges again: still DECIDED.
+  await callJson('airspace-report', { repo: REPO, sessionId: b.sessionId, hunks: 'src/x.js:12-2' }, BOB);
+  assert.equal((await decisionsOf(app))[0].state, 'DECIDED');
+  // Bob's region changes: the owner's choice is no longer about this code.
+  await callJson('airspace-report', { repo: REPO, sessionId: b.sessionId, hunks: 'src/x.js:11-4;src/x.js:30-2' }, BOB);
+  assert.notEqual((await decisionsOf(app))[0].state, 'DECIDED', 'changed region → STALE (or re-asked)');
+});
+
+test('parseHunks: a stand-in fingerprint per range (stable, 16 hex, changes with the range)', () => {
+  const [h1] = parseHunks('src/a.c:40-3');
+  const [h2] = parseHunks('./src/a.c:40-3');
+  const [h3] = parseHunks('src/a.c:40-4');
+  assert.match(h1.fp, /^[0-9a-f]{16}$/);
+  assert.equal(h1.fp, h2.fp);
+  assert.notEqual(h1.fp, h3.fp);
+});
+
+test('#70.2 an MCP caller cannot write a CLI session, even with the same accountId', async () => {
+  const { app, callJson } = await setup();
+  const token = await app.issue({ accountId: ALICE });
+  const id = '22222222-2222-4222-8222-222222222222';
+  const r = await app.call('POST', '/ingest', { token, body: { repoId: REPO, session: sessionBody(id, { branch: 'feat-cli' }), seq: 1, prevSeq: 0, full: true, hunks: { upsert: [hunk('src/a.js', 1, 2)], remove: [] } } });
+  assert.equal(r.status, 200);
+  const out = await callJson('airspace-report', { repo: REPO, sessionId: id, hunks: '' }, ALICE);
+  assert.match(out.error, /belongs to someone else|CLI session/);
+  const s = await app.store.getSession(id);
+  assert.ok(s.clientHash, 'token binding kept');
+});
+
+test('#70.3 a bearer token cannot overwrite an MCP session', async () => {
+  const { app, callJson } = await setup();
+  const a = await callJson('airspace-declare', { repo: REPO, branch: 'feat/AIR-1-a', intent: 'one' }, ALICE);
+  await callJson('airspace-report', { repo: REPO, sessionId: a.sessionId, hunks: 'src/x.js:10-5' }, ALICE);
+  const token = await app.issue();
+  const r = await app.call('POST', '/ingest', { token, body: { repoId: REPO, session: sessionBody(a.sessionId, { branch: 'feat/AIR-1-a' }), seq: 1, prevSeq: 0, full: true, hunks: { upsert: [], remove: [] } } });
+  assert.equal(r.status, 403);
+  assert.equal((await app.service.radar(null, { repo: REPO })).sessions.find((s) => s.id === a.sessionId).hunks.length, 1);
+});
+
+test('#70.4 a mistyped repo on declare does not become a second repo silently', async () => {
+  const { callJson, call } = await setup();
+  await callJson('airspace-declare', { repo: REPO, branch: 'feat/a', intent: 'x' }, ALICE);
+  const typo = await callJson('airspace-declare', { repo: 'bitbucket.org/acme/shpo', branch: 'feat/b', intent: 'y' }, BOB);
+  assert.match(typo.error, /unknown repo bitbucket\.org\/acme\/shpo.*bitbucket\.org\/acme\/shop.*newRepo/);
+  // The default still works for everyone.
+  assert.ok(!(await call('airspace-brief', {}, BOB)).startsWith('{"error"'));
+  // Deliberately adding a second repo works.
+  const ok = await callJson('airspace-declare', { repo: 'bitbucket.org/acme/other', branch: 'feat/c', intent: 'z', newRepo: true }, BOB);
+  assert.equal(ok.repo, 'bitbucket.org/acme/other');
+});
+
+test('#70 nits: re-declare keeps baseBranch; ids keys accept ./; declare survives a racing report', async () => {
+  const { app, callJson, tools } = await setup();
+  const a = await callJson('airspace-declare', { repo: REPO, branch: 'feat/a', intent: 'x', baseBranch: 'develop' }, ALICE);
+  await callJson('airspace-declare', { repo: REPO, branch: 'feat/a', intent: 'x2' }, ALICE);
+  assert.equal((await app.store.getSession(a.sessionId)).baseBranch, 'develop');
+  assert.deepEqual(parseHunks('./a.js:3-1', `./a.js:3=${'ab'.repeat(8)}`)[0].ids, ['ab'.repeat(8)]);
+  // A report lands between declare's read and its write: declare retries instead of failing with "resync".
+  const getSession = app.store.getSession.bind(app.store);
+  let raced = false;
+  app.store.getSession = async (id) => {
+    const s = await getSession(id);
+    if (!raced && id === a.sessionId) {
+      raced = true;
+      await tools['airspace-report']({ repo: REPO, sessionId: a.sessionId, hunks: 'a.js:1-1' }, ctx(ALICE));
+    }
+    return s;
+  };
+  const again = await callJson('airspace-declare', { repo: REPO, branch: 'feat/a', intent: 'x3' }, ALICE);
+  app.store.getSession = getSession;
+  assert.equal(again.error, undefined, JSON.stringify(again));
+  assert.equal((await app.store.getSession(a.sessionId)).intent, 'x3');
 });
