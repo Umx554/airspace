@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airspace video cards</title>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #121b2e;
+    --line: #24314d;
+    --text: #e8edf7;
+    --muted: #93a1bd;
+    --accent: #4c9aff;
+    --high: #ff5c5c;
+    --med: #ffab3d;
+    --possible: #b38cff;
+    --ok: #36c98e;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  /* A fixed 1920x1080 stage, scaled to the window, so recordings and PNG exports match. */
+  #stage {
+    position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
+    transform-origin: center; background: var(--bg);
+  }
+  .card { position: absolute; inset: 0; padding: 120px 160px; display: none; flex-direction: column; justify-content: center; }
+  .card.on { display: flex; }
+  .kicker { font-size: 30px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin-bottom: 36px; }
+  h1 { font-size: 168px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+  h2 { font-size: 76px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+  .lead { font-size: 54px; line-height: 1.3; color: var(--muted); margin-top: 48px; max-width: 1500px; }
+  .lead b { color: var(--text); font-weight: 600; }
+  .src { position: absolute; left: 160px; bottom: 90px; font-size: 26px; color: var(--muted); }
+  .brand { position: absolute; right: 160px; bottom: 90px; font-size: 26px; color: var(--muted); font-weight: 600; }
+  .brand::before { content: ""; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); margin-right: 12px; vertical-align: 2px; }
+
+  /* 1 title */
+  .radar { position: absolute; right: 140px; top: 50%; width: 560px; height: 560px; transform: translateY(-50%); }
+
+  /* 2 stat */
+  .stat { font-size: 300px; font-weight: 800; letter-spacing: -.04em; line-height: 1; color: var(--high); }
+  .stat-text { font-size: 64px; font-weight: 600; line-height: 1.2; margin-top: 30px; max-width: 1400px; }
+
+  /* 3 problem */
+  .problems { list-style: none; margin-top: 56px; }
+  .problems li { font-size: 80px; font-weight: 700; line-height: 1.35; opacity: .12; transition: opacity .35s; }
+  .problems li.shown { opacity: 1; }
+  .problems li span { color: var(--muted); font-weight: 500; font-size: 44px; margin-left: 24px; }
+
+  /* 9 recap */
+  .flow { display: flex; align-items: stretch; gap: 28px; margin-top: 70px; }
+  .step { flex: 1; background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 40px 34px; height: 330px; }
+  .step .n { font-family: var(--mono); color: var(--accent); font-size: 28px; }
+  .step .t { font-size: 46px; font-weight: 700; margin: 14px 0 14px; white-space: nowrap; }
+  .step .d { font-size: 28px; color: var(--muted); line-height: 1.35; }
+  .arrow { font-size: 56px; color: var(--accent); align-self: center; }
+  .note { font-size: 40px; color: var(--muted); margin-top: 64px; }
+  .note b { color: var(--ok); }
+
+  /* 10 architecture */
+  .arch { position: relative; margin-top: 40px; height: 720px; }
+  .box { position: absolute; background: var(--panel); border: 2px solid var(--line); border-radius: 20px; padding: 26px 30px; }
+  .box h3 { font-size: 34px; font-weight: 700; margin-bottom: 16px; }
+  .box h3 small { display: block; font-size: 22px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { font-size: 22px; padding: 8px 14px; border-radius: 10px; background: #1a2640; border: 1px solid var(--line); color: var(--text); }
+  .chip.k { border-color: var(--accent); color: var(--accent); background: rgba(76,154,255,.08); font-weight: 600; }
+  .box.app1 { border-color: var(--accent); }
+  .wire { position: absolute; font-size: 21px; line-height: 1.35; color: var(--muted); font-family: var(--mono); }
+  svg.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+  /* 11 privacy */
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 50px; }
+  .pane { background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 34px 38px; }
+  .pane .lbl { font-size: 30px; font-weight: 700; margin-bottom: 22px; }
+  .pane.stay .lbl { color: var(--muted); }
+  .pane.go { border-color: var(--ok); }
+  .pane.go .lbl { color: var(--ok); }
+  pre { font-family: var(--mono); font-size: 25px; line-height: 1.55; white-space: pre; color: #c9d3e6; }
+  .del { color: #ff8f8f; } .add { color: #7ee2b0; } .dim { color: #5d6b88; }
+  .k1 { color: #8fb8ff; } .s1 { color: #ffd38a; } .n1 { color: #c6a2ff; }
+  .fine { font-size: 24px; color: var(--muted); margin-top: 18px; }
+
+  /* 13 end */
+  .try { margin-top: 56px; display: flex; flex-direction: column; gap: 22px; font-size: 46px; }
+  .try code { font-family: var(--mono); color: var(--accent); }
+  .cats { margin-top: 60px; display: flex; gap: 20px; }
+  .cat { font-size: 30px; padding: 14px 24px; border-radius: 999px; border: 2px solid var(--line); color: var(--muted); }
+
+  #hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); font: 13px system-ui; color: #667; }
+  .export #hint { display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 1. Hook: title -->
+  <section class="card" data-scene="1" data-name="01-title">
+    <div class="kicker">Atlassian Codegeist 2026</div>
+    <h1>Airspace</h1>
+    <p class="lead"><b>Git sees your code after you're done.</b><br>Airspace sees it while you work.</p>
+    <svg class="radar" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="92" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="62" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="32" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <line x1="100" y1="8" x2="100" y2="192" stroke="#24314d" stroke-width="1"/>
+      <line x1="8" y1="100" x2="192" y2="100" stroke="#24314d" stroke-width="1"/>
+      <path d="M100 100 L100 8 A92 92 0 0 1 165 35 Z" fill="#4c9aff" opacity=".18"/>
+      <circle cx="132" cy="60" r="7" fill="#ff5c5c"/>
+      <circle cx="141" cy="68" r="7" fill="#ff5c5c"/>
+      <circle cx="62" cy="128" r="6" fill="#ffab3d"/>
+      <circle cx="150" cy="140" r="6" fill="#b38cff"/>
+      <circle cx="40" cy="58" r="5" fill="#36c98e"/>
+    </svg>
+    <div class="src">Apps for Software Teams · Best app with Atlassian MCP</div>
+  </section>
+
+  <!-- 1. Hook: stat -->
+  <section class="card" data-scene="1" data-name="02-stat">
+    <div class="stat">27.7%</div>
+    <p class="stat-text">of ~107,000 AI-agent pull requests had merge conflicts.</p>
+    <p class="lead">Every agent works in its own branch, blind to the others.</p>
+    <div class="src">AgenticFlict, arXiv 2604.03551</div>
+    <div class="brand">Airspace</div>
+  </section>
+
+  <!-- 2. The problem (right arrow reveals one line at a time) -->
+  <section class="card" data-scene="2" data-name="03-problem" data-steps="4">
+    <div class="kicker">Merge conflicts today</div>
+    <ul class="problems">
+      <li>Late. <span>found at merge, after hours of work</span></li>
+      <li>The wrong person resolves it. <span>often an agent</span></li>
+      <li>Some are invisible. <span>git merges, behaviour breaks</span></li>
+      <li>Noise. <span>lockfiles, formatting</span></li>
+    </ul>
+    <div class="brand">Airspace</div>
+  </section>
+
+  <!-- 9. Recap -->
+  <section class="card" data-scene="9" data-name="04-recap">
+    <h2>A conflict becomes a decision.<br>Early, by the right person.</h2>
+    <div class="flow">
+      <div class="step"><div class="n">1</div><div class="t">Radar</div><div class="d">who is changing which lines, right now</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="n">2</div><div class="t">Decision</div><div class="d">a Jira issue, both intents, routed to the owner</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="n">3</div><div class="t">Merge order</div><div class="d">written back as Blocks links</div></div>
+      <div class="arrow">→</div>
+      <div class="step"><div class="n">4</div><div class="t">Clearance</div><div class="d">CLEARED, BLOCKED or UNKNOWN for the exact commit</div></div>
+    </div>
+    <p class="note"><b>Never locks a file.</b> Never blocks anyone's work. Rules decide, not an LLM.</p>
+  </section>
+
+  <!-- 10. Architecture -->
+  <section class="card" data-scene="10" data-name="05-architecture" style="padding-top:90px">
+    <div class="kicker">How it's built</div>
+    <h2 style="font-size:60px">Two Forge apps. One pure engine.</h2>
+    <div class="arch">
+      <svg class="lines" viewBox="0 0 1600 720" preserveAspectRatio="none" aria-hidden="true">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#4c9aff"/></marker></defs>
+        <line x1="420" y1="180" x2="636" y2="180" stroke="#4c9aff" stroke-width="3" marker-end="url(#ah)"/>
+        <line x1="420" y1="380" x2="636" y2="380" stroke="#4c9aff" stroke-width="3" marker-end="url(#ah)"/>
+        <line x1="1180" y1="250" x2="1286" y2="250" stroke="#4c9aff" stroke-width="3" marker-end="url(#ah)"/>
+        <line x1="910" y1="600" x2="910" y2="486" stroke="#4c9aff" stroke-width="3" marker-end="url(#ah)"/>
+      </svg>
+      <div class="box" style="left:0; top:40px; width:420px; height:440px">
+        <h3>Developer machine<small>any language, any agent</small></h3>
+        <div class="chips" style="margin-bottom:26px">
+          <span class="chip k">AI agent</span><span class="chip">Claude Code</span><span class="chip">Cursor</span><span class="chip">Codex</span>
+        </div>
+        <div class="chips">
+          <span class="chip k">airspace CLI</span><span class="chip">git diff -U0</span><span class="chip">fingerprints</span><span class="chip">salted id hashes</span><span class="chip">git + Claude Code hooks</span>
+        </div>
+      </div>
+      <div class="wire" style="left:440px; top:104px">Atlassian MCP<br>(OAuth)</div>
+      <div class="wire" style="left:440px; top:304px">CLI · metadata<br>only (token)</div>
+      <div class="box app1" style="left:640px; top:40px; width:540px; height:440px">
+        <h3>App 1 · Airspace for Jira<small>Forge, Node.js 24</small></h3>
+        <div class="chips">
+          <span class="chip k">rovo:mcp · 5 tools</span><span class="chip k">web trigger API</span>
+          <span class="chip k">Engine (pure JS)</span><span class="chip">overlaps</span><span class="chip">decisions</span><span class="chip">merge plan</span><span class="chip">clearance</span>
+          <span class="chip">Forge SQL</span><span class="chip">Forge KVS</span><span class="chip">scheduled trigger</span>
+          <span class="chip">UI Kit: project page, issue panel, admin page</span>
+        </div>
+      </div>
+      <div class="box" style="left:1290px; top:120px; width:310px; height:270px">
+        <h3>Jira</h3>
+        <div class="chips"><span class="chip">decision issues</span><span class="chip">owner routing</span><span class="chip">Blocks links</span></div>
+      </div>
+      <div class="box" style="left:640px; top:600px; width:540px; height:110px; padding:22px 30px">
+        <h3 style="margin:0; font-size:30px">App 2 · Bitbucket merge check<small>calls /clear and /merged (shared secret)</small></h3>
+      </div>
+    </div>
+  </section>
+
+  <!-- 11. Privacy -->
+  <section class="card" data-scene="11" data-name="06-privacy" style="padding-top:90px">
+    <div class="kicker">Privacy</div>
+    <h2 style="font-size:64px">Source code never leaves the machine.</h2>
+    <div class="split">
+      <div class="pane stay">
+        <div class="lbl">Stays on your machine</div>
+<pre><span class="dim">// src/http/retry.js</span>
+<span class="dim">16</span> <span class="k1">export function</span> backoffDelay(attempt, opts = DEFAULTS) {
+<span class="dim">17</span>   <span class="k1">const</span> exp = opts.baseDelayMs * opts.factor ** attempt;
+<span class="del">18 -  return exp;</span>
+<span class="add">18 +  const jitter = Math.random() * exp * 0.2;</span>
+<span class="add">19 +  return exp + jitter;</span>
+<span class="dim">20</span> }</pre>
+      </div>
+      <div class="pane go">
+        <div class="lbl">Leaves the machine</div>
+<pre>{
+  <span class="s1">"path"</span>: <span class="s1">"src/http/retry.js"</span>,
+  <span class="s1">"oldStart"</span>: <span class="n1">18</span>, <span class="s1">"oldLen"</span>: <span class="n1">1</span>,
+  <span class="s1">"newStart"</span>: <span class="n1">18</span>, <span class="s1">"newLen"</span>: <span class="n1">2</span>,
+  <span class="s1">"fp"</span>: <span class="s1">"9c41e0b7d2a35f18…"</span>,
+  <span class="s1">"ids"</span>: [<span class="s1">"3fa8c21e07b9d455"</span>]
+}</pre>
+        <p class="fine">Paths, line ranges, a context fingerprint and salted identifier hashes. Hash values here are illustrative.</p>
+      </div>
+    </div>
+    <p class="note" style="margin-top:44px; font-size:34px">Payload audits test every request the CLI, its hooks, the MCP report and the Bitbucket app send.</p>
+  </section>
+
+  <!-- 13. End card -->
+  <section class="card" data-scene="13" data-name="07-end">
+    <h1 style="font-size:128px">Airspace</h1>
+    <p class="lead" style="margin-top:24px"><b>Conflicts, decided early.</b></p>
+    <div class="try">
+      <div>Try it in 2 minutes: install link in the README</div>
+      <div><code>github.com/Umx554/airspace</code></div>
+    </div>
+    <div class="cats"><span class="cat">Apps for Software Teams</span><span class="cat">Best app with Atlassian MCP</span></div>
+    <svg class="radar" viewBox="0 0 200 200" aria-hidden="true">
+      <circle cx="100" cy="100" r="92" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="62" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <circle cx="100" cy="100" r="32" fill="none" stroke="#24314d" stroke-width="1.5"/>
+      <line x1="100" y1="8" x2="100" y2="192" stroke="#24314d" stroke-width="1"/>
+      <line x1="8" y1="100" x2="192" y2="100" stroke="#24314d" stroke-width="1"/>
+      <path d="M100 100 L100 8 A92 92 0 0 1 165 35 Z" fill="#4c9aff" opacity=".18"/>
+      <circle cx="132" cy="60" r="7" fill="#ff5c5c"/>
+      <circle cx="141" cy="68" r="7" fill="#ff5c5c"/>
+      <circle cx="62" cy="128" r="6" fill="#ffab3d"/>
+      <circle cx="150" cy="140" r="6" fill="#b38cff"/>
+      <circle cx="40" cy="58" r="5" fill="#36c98e"/>
+    </svg>
+  </section>
+
+</div>
+<div id="hint">← → or click: next card · F: full screen · ?card=N&amp;step=K opens one card</div>
+<script>
+  const cards = [...document.querySelectorAll('.card')];
+  const params = new URLSearchParams(location.search);
+  let i = Math.max(0, Math.min(cards.length - 1, (parseInt(params.get('card'), 10) || 1) - 1));
+  let step = parseInt(params.get('step'), 10) || 0;
+  if (params.has('export')) document.body.classList.add('export');
+
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    document.getElementById('stage').style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  function show() {
+    cards.forEach((c, n) => c.classList.toggle('on', n === i));
+    const items = cards[i].querySelectorAll('.problems li');
+    items.forEach((li, n) => li.classList.toggle('shown', n < step));
+  }
+  function next() {
+    const steps = parseInt(cards[i].dataset.steps || '0', 10);
+    if (step < steps) step++;
+    else if (i < cards.length - 1) { i++; step = 0; }
+    show();
+  }
+  function prev() {
+    if (step > 0) step--;
+    else if (i > 0) { i--; step = parseInt(cards[i].dataset.steps || '0', 10); }
+    show();
+  }
+  addEventListener('keydown', (e) => {
+    if (['ArrowRight', ' ', 'PageDown', 'Enter'].includes(e.key)) { e.preventDefault(); next(); }
+    if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); prev(); }
+    if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  addEventListener('click', next);
+  addEventListener('resize', fit);
+  fit(); show();
+</script>
+</body>
+</html>
