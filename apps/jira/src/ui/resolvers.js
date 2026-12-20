@@ -11,6 +11,10 @@ import { DEMO_REPO, loadDemo, resetDemo } from './demo.js';
 
 const ISSUE_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
+const CONTROL_RE = /[\u0000-\u001f\u007f]/;
+
+/** Input limits of the UI resolvers (D67); the settings bounds live in settings.js LIMITS. */
+export const UI_LIMITS = Object.freeze({ decisionId: 128, issueKey: 32, note: 1000, label: 128, repoId: 255 });
 
 /** UI choice vocabulary ↔ engine choices (the engine says DROP_x for "keep the other one"). */
 export const UI_TO_ENGINE = Object.freeze({ A_FIRST: 'A_FIRST', B_FIRST: 'B_FIRST', KEEP_A: 'DROP_B', KEEP_B: 'DROP_A', BOTH: 'BOTH' });
@@ -191,7 +195,7 @@ export function createUiHandlers({ service, store, settings, isAdmin, displayNam
   async function pickRepo(given) {
     if (given != null && given !== '') {
       const id = normRepoId(String(given));
-      if (!id || id.length > 255) throw new UiError('invalid repoId');
+      if (!id || id.length > UI_LIMITS.repoId || CONTROL_RE.test(id)) throw new UiError('invalid repoId');
       return id;
     }
     const ids = await store.listRepoIds();
@@ -232,7 +236,7 @@ export function createUiHandlers({ service, store, settings, isAdmin, displayNam
 
     async getIssue(payload) {
       const issueKey = String(payload?.issueKey ?? '').trim().toUpperCase();
-      if (!ISSUE_RE.test(issueKey)) throw new UiError('invalid issueKey');
+      if (issueKey.length > UI_LIMITS.issueKey || !ISSUE_RE.test(issueKey)) throw new UiError('invalid issueKey');
       const owners = ownersCache();
       const out = { issueKey, repoId: null, generatedAt: null, sessions: [], overlaps: [], decisions: [], plan: { steps: [] }, unknown: [] };
       for (const repoId of await store.listRepoIds()) {
@@ -254,15 +258,16 @@ export function createUiHandlers({ service, store, settings, isAdmin, displayNam
     async decide(payload, ctx) {
       const { decisionId, choice, note } = payload ?? {};
       if (typeof decisionId !== 'string' || !decisionId) throw new UiError('decisionId required');
-      const engineChoice = UI_TO_ENGINE[choice];
+      if (decisionId.length > UI_LIMITS.decisionId) throw new UiError('invalid decisionId');
+      if (note != null && typeof note !== 'string') throw new UiError('note must be text');
+      const engineChoice = Object.hasOwn(UI_TO_ENGINE, choice) ? UI_TO_ENGINE[choice] : null;
       if (!engineChoice) throw new UiError(`choice must be one of ${Object.keys(UI_TO_ENGINE).join(', ')}`);
       const found = await store.getDecision(decisionId);
       if (!found) throw new UiError('unknown decision');
       const allowed = decisionOptions(found.decision, null, null).map((o) => o.choice);
       if (!allowed.includes(choice)) throw new UiError('that choice is not available for this decision');
-      if (note != null && typeof note !== 'string') throw new UiError('note must be text');
       await service.decide(
-        { decisionId, choice: engineChoice, ...(note && note.trim() ? { note: note.trim().slice(0, 1000) } : {}) },
+        { decisionId, choice: engineChoice, ...(note && note.trim() ? { note: note.trim().slice(0, UI_LIMITS.note) } : {}) },
         { accountId: ctx?.accountId ?? null },
       );
       const after = await store.getDecision(decisionId);
@@ -281,11 +286,14 @@ export function createUiHandlers({ service, store, settings, isAdmin, displayNam
     async issueToken(payload, ctx) {
       await requireAdmin(ctx);
       const label = typeof payload?.label === 'string' ? payload.label.trim() : '';
-      if (!label || label.length > 128) throw new UiError('label required (max 128 characters)');
+      if (!label || label.length > UI_LIMITS.label) throw new UiError(`label required (max ${UI_LIMITS.label} characters)`);
+      if (CONTROL_RE.test(label)) throw new UiError('label contains control characters');
       let repoId = null;
       if (payload?.repoId != null && String(payload.repoId).trim() !== '') {
+        if (String(payload.repoId).length > 4 * UI_LIMITS.repoId) throw new UiError('repoId too long');
         repoId = normRepoId(String(payload.repoId));
-        if (repoId.length > 255) throw new UiError('repoId too long');
+        if (repoId.length > UI_LIMITS.repoId) throw new UiError('repoId too long');
+        if (!repoId || CONTROL_RE.test(repoId)) throw new UiError('invalid repoId');
       }
       const r = await service.issueToken({ label, repoId }, { accountId: ctx?.accountId ?? null });
       return { token: r.token, client: { hash: r.hash, label: r.label, repoId: r.repoId ?? null, createdAt: clock(), lastUsedAt: null, revoked: false } };
