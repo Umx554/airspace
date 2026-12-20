@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Box, Stack, Inline, Heading, Text, Lozenge, Button, ButtonGroup, Textfield, SectionMessage, Tooltip, xcss } from '@forge/react';
+import React, { useRef, useState } from 'react';
+import { Box, Stack, Inline, Heading, Text, Lozenge, Button, Textfield, SectionMessage, Tooltip, xcss } from '@forge/react';
 import { call } from './api.js';
 import { SessionTag } from './Sections.jsx';
 import { decisionStateAppearance, decisionStateLabel, lineRange, needsDecision, optionLabel, relativeTime } from '../format.js';
@@ -40,7 +40,9 @@ function Side({ letter, session }) {
  * onDecided() is called after a successful decide so the parent can refresh.
  */
 export function DecisionCard({ decision: d, onDecided }) {
-  const [note, setNote] = useState('');
+  // Uncontrolled note: a controlled Textfield drops keystrokes while the bridge round-trips (seen live).
+  const noteRef = useRef('');
+  const [noteKey, setNoteKey] = useState(0);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const open = needsDecision(d);
@@ -48,13 +50,14 @@ export function DecisionCard({ decision: d, onDecided }) {
   const decide = async (choice) => {
     setBusy(choice);
     setError(null);
-    const res = await call('decide', { decisionId: d.id, choice, note: note.trim() || null });
+    const res = await call('decide', { decisionId: d.id, choice, note: noteRef.current.trim() || null });
     setBusy(null);
     if (!res.ok) {
       setError(res.error);
       return;
     }
-    setNote('');
+    noteRef.current = '';
+    setNoteKey((k) => k + 1);
     if (onDecided) onDecided(res.decision);
   };
 
@@ -112,10 +115,11 @@ export function DecisionCard({ decision: d, onDecided }) {
             <Textfield
               name={`note-${d.id}`}
               placeholder="Optional note for both sides (e.g. 'rebase after A merges')"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
+              key={`note-${d.id}-${noteKey}`}
+              defaultValue=""
+              onChange={(e) => { noteRef.current = e.target.value; }}
             />
-            <ButtonGroup label="Decision options">
+            <Stack space="space.075" alignInline="start">
               {(d.options || []).map((o) => (
                 <Button
                   key={o.choice}
@@ -126,7 +130,7 @@ export function DecisionCard({ decision: d, onDecided }) {
                   {busy === o.choice ? 'Saving…' : o.label || optionLabel(o.choice, d)}
                 </Button>
               ))}
-            </ButtonGroup>
+            </Stack>
           </Stack>
         ) : null}
 

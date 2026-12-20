@@ -93,7 +93,9 @@ function displayNameVia(requestJira) {
 let uiDefs = null;
 async function uiDefinitions() {
   if (uiDefs) return uiDefs;
-  const { default: Resolver } = await import('@forge/resolver');
+  // @forge/resolver is CommonJS with exports.default: under ESM import() the class is mod.default.default.
+  const mod = await import('@forge/resolver');
+  const Resolver = mod.default?.default ?? mod.default;
   const resolver = new Resolver();
   for (const name of RESOLVER_NAMES) {
     resolver.define(name, async ({ payload, context }) => {
