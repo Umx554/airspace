@@ -1,5 +1,7 @@
 # Voiceover (generated)
 
+**The published video uses Kokoro** (`voiceover_kokoro.py`, Apache 2.0, voice `af_heart`). It runs on a laptop CPU with no GPU, no PyTorch and no reference clip: `uv run voiceover_kokoro.py` (model files and usage are in the script's header). It reads the same transcript and writes the same `out/` files as the Chatterbox script below, which we keep as the alternative.
+
 Nobody on the team narrates, so the voiceover is generated with **Chatterbox** (Resemble AI, MIT license, open source; no account, the text stays on the machine). `voiceover.py` renders the narration from [`../VIDEO-transcript.txt`](../VIDEO-transcript.txt), scene by scene, with natural pauses, levelled for YouTube.
 
 Chatterbox was archived by its authors in August 2026 (no more updates), but it still installs and runs. Every file it writes carries Resemble AI's inaudible Perth watermark, so say in the Devpost text that the narration is AI-generated.
