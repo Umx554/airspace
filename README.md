@@ -93,6 +93,10 @@ Airspace exposes five tools through Forge's `rovo:mcp` module on Atlassian's MCP
 
 Any other MCP client that supports remote HTTP servers with OAuth can use the same URL.
 
+## Ask in Rovo Chat: Airspace Clerk
+
+On a site with Rovo, the app adds a read-only Rovo agent, **Airspace Clerk**. Open Rovo Chat, switch the agent to *Airspace Clerk* and ask, for example, *"Who is working near src/http/retry.js?"* or *"Which merge decisions are open?"*. It answers from `airspace-brief` and `airspace-check` only: it never changes sessions, decisions or the merge order, and never picks a decision option for the owner. After **Load demo scenario** it answers about the demo repo. On a site without Rovo, Clerk is simply absent.
+
 ## Optional: the `airspace` CLI
 
 [`packages/cli`](packages/cli/README.md) is the local client for teams that want awareness without asking the agent to report:
@@ -173,6 +177,7 @@ Decision issues in Jira contain the intents, branches, paths and line ranges, ne
 - A **web trigger** with per-client bearer tokens serves the CLI. App 2 calls it with a shared secret.
 - A **scheduled trigger**, every 5 minutes, expires idle sessions (30 minutes by default), purges ended sessions after 7 days, and re-evaluates every repo.
 - **`rovo:mcp`** exposes five `action` tools to external agents through Atlassian's MCP server. Identity comes from the caller's Atlassian account. Writes go through `asApp()`.
+- **`rovo:agent`** "Airspace Clerk" answers questions in Rovo Chat from two of the same actions (`airspace-brief`, `airspace-check`), read-only.
 - **UI Kit** (`@forge/react`) renders three modules:
   - **jira:projectPage** "Airspace": radar, overlaps, decisions, merge plan and unknown activity
   - **jira:issuePanel**: this issue's sessions, overlaps and decisions
@@ -182,7 +187,7 @@ Decision issues in Jira contain the intents, branches, paths and line ranges, ne
 
 ## Tests
 
-- **505 tests** with `node --test`, all passing on Node 24. They cover the engine, CLI, Jira app, Bitbucket check, coordination scripts and the skill. CI runs them on every PR.
+- **507 tests** with `node --test`, all passing on Node 24. They cover the engine, CLI, Jira app, Bitbucket check, coordination scripts and the skill. CI runs them on every PR.
 - **Engine coverage: 99.77% of lines.** CI fails the build below 90%. Jira app coverage is 97.84% of lines, also enforced at 90% or more.
 - **Scenario tests:**
   - A real temporary git repo with overlapping branches through the whole decision lifecycle (Gate 1).
