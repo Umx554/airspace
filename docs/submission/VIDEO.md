@@ -34,17 +34,16 @@ Where the five judging criteria show up:
 | Innovation | 4 (silent conflict git can't see), 5 (decision before the merge), 7 (any vendor's agent over MCP) |
 | Presentation | One story, in order, in the first three minutes. Captions on every scene |
 
-## Narration: sounding natural
+## Narration: a generated voice that sounds natural
 
-The narration is written to be spoken, not read: short sentences, contractions, one idea each. A real voice is part of the Presentation score, so:
+Nobody on the team narrates, so the voice is generated with Chatterbox: see [voiceover/README.md](voiceover/README.md). The narration is written to be spoken: short sentences, contractions, one idea each. To keep it from sounding synthetic:
 
-- **Use a real voice, not text-to-speech or an AI voice.** Judges hear a synthetic voice at once, and it makes a real product sound like a mock-up. One of us narrates. A natural accent is fine; clear and relaxed matters more than polished.
-- **Talk to one person.** Picture explaining Airspace to a teammate over a call. Smile a little while you speak, which lifts the tone. Slow down on the numbers ("more than one in four") and on the line *Git sees your code after you're done. Airspace sees it while you work.*
-- **Say it your way.** If a sentence feels stiff, rephrase it, but keep the facts. Say names as words: "retry J S", "max backoff", "M C P".
-- **Record the voice after the screen,** one scene at a time, while watching that scene's footage, so the words match what's on screen. Do two or three takes and keep the most natural one, not the most perfect one.
-- **Sound:** any USB or headset mic, 15–20 cm away, slightly off to the side. Record in a small room with soft things around (a wardrobe or blankets work well), away from fans and the laptop. Leave 2 seconds of silence at the start of each take.
-- **Light editing only.** Cut breaths and mistakes, apply mild noise reduction and normalise to about −14 LUFS (YouTube's level). Heavy noise reduction, pitch correction or "voice enhancers" make a real voice sound robotic.
-- **Leave small pauses** between scenes and after each key point. Cutting every pause makes it sound machine-made.
+- **Male voice, from a good reference clip:** about 10 s of one male speaker talking normally (not reading) in a quiet room. The clip decides most of the quality. Use only a voice we have the right to use (our own, or public domain).
+- **Render one scene first and listen** before rendering all 13. Re-render a weak scene with another `--seed` instead of keeping it.
+- **Natural pauses are built in** (between sentences and scenes). Don't cut them out in the edit: wall-to-wall speech sounds machine-made.
+- **Light editing only:** the script levels to −14 LUFS. No extra noise reduction, pitch or "voice enhancer" effects.
+- **Lay the voice down first, then cut the screen recording to it,** using the real start times in `out/cues.txt`.
+- **Say it in Devpost:** the narration is AI-generated (Chatterbox watermarks its audio).
 
 ## Recording checklist
 
