@@ -82,7 +82,9 @@ Nobody on the team narrates, so the voice is generated with Kokoro (`voiceover_k
 >
 > Atlassian Codegeist 2026 · Apps for Software Teams · Best app with Atlassian MCP
 >
-> 0:00 The problem · 0:35 Jira demo · 1:35 Two agents · 2:10 Claude Code over MCP · 2:35 Bitbucket merge check · 3:05 How it's built
+> 0:00 The problem · 0:33 Jira demo · 1:29 Two agents, real git · 2:02 Claude Code over MCP · 2:24 Bitbucket merge check · 2:51 How it's built · 3:16 Privacy, tests and limits
+>
+> Narration is AI-generated (Kokoro, open source). Everything on screen is the real app.
 
 ## Open questions for the team
 

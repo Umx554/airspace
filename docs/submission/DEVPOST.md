@@ -9,7 +9,7 @@ Draft text for the Codegeist 2026 Devpost form, one section per form field. Copy
 | Bonus prize | **Best app with Atlassian MCP** |
 | Install link | The **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes) (production app, distribution "Sharing with anyone", verified on a clean site) |
 | Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (Kokoro, open source)* |
-| Repository | https://github.com/Umx554/airspace (MIT). **TODO**: the repo must be public first (P9.3) |
+| Repository | https://github.com/Umx554/airspace (MIT, public since 21 Dec, link checked logged out) |
 | Team | Umer Nazir (@Umx554), Muhammad Abdullah (@L0adn9) |
 
 ---
