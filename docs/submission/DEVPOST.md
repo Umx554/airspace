@@ -63,6 +63,7 @@ In Jira you get three views: the **Airspace** project page (radar, overlaps, dec
 - **A pure engine** (`packages/engine`, plain JavaScript, no I/O). Both the CLI and the Jira app run the same code, so the warning an agent sees locally and the server's verdict always agree. It covers diff parsing, context fingerprints that survive line drift, salted identifier hashes, overlap levels, decisions with stale detection, the merge plan with cycle detection, clearance and a ranked briefing of at most 300 tokens.
 - **Forge SQL** stores sessions, hunks, overlaps, decisions and clearances (metadata only). **Forge KVS** stores client-token hashes and admin settings.
 - **`rovo:mcp`** exposes five `action` tools on Atlassian's MCP server: `airspace-declare`, `airspace-check`, `airspace-brief`, `airspace-report`, `airspace-clearance`. The caller's Atlassian identity comes from the MCP context.
+- **`rovo:agent` "Airspace Clerk"**: a read-only Rovo Chat agent on two of the same actions (`airspace-brief`, `airspace-check`), so people in Jira can ask "who is working near this file?" in plain words. It explains Airspace's answers and never decides.
 - **UI Kit** (`@forge/react`) renders the project page, the issue panel and the admin page.
 - **A web trigger** with per-client bearer tokens serves the CLI. App 2 calls it with a shared secret. A **scheduled trigger** every 5 minutes expires idle sessions, purges old data and re-evaluates every repo.
 - **Jira REST** creates decision issues and links, assigns owners, labels stale and escalated decisions, manages the Blocks links and closes decisions when both sides merge.
@@ -89,7 +90,7 @@ We also coordinated our own work the Airspace way: every agent on the team claim
 - **Judges can try the real engine in one click.** "Load demo scenario" runs four simulated sessions through the same engine and never writes into the judge's Jira projects. We verified it on a brand-new free Jira site.
 - **Silent conflicts.** POSSIBLE overlaps flag two changes that git would merge cleanly but that share a changed identifier.
 - **Privacy we can prove.** Payload audits check every request the CLI, its hooks, the MCP report path and the Bitbucket check send, and they find no source lines.
-- **Quality.** 505 automated tests with `node --test` (after PR #87; **TODO**: re-check the count on main before submitting), engine line coverage of 99.77% and Jira app coverage of 97.84%, both enforced in CI at 90% or more.
+- **Quality.** 507 automated tests with `node --test`, engine line coverage of 99.77% and Jira app coverage of 97.84%, both enforced in CI at 90% or more.
 
 ## What we learned
 
@@ -175,7 +176,7 @@ The Bitbucket merge check is configured with App 1's secret, so it is shown in t
 - [ ] Video public on YouTube, under 5 minutes, opens logged out (P9.1); paste the link above.
 - [ ] Repository public, MIT license visible, README renders (P9.3).
 - [ ] Install link in README still installs the production app on a clean site.
-- [ ] Test count under "Accomplishments" re-checked on main (505 after #87).
+- [ ] Test count under "Accomplishments" re-checked on main (507 after #94).
 - [ ] Category **Apps for Software Teams** and bonus **Best app with Atlassian MCP** selected.
 - [ ] Both team members added on Devpost.
 - [ ] Submitted by **18:00 UTC on 22 Dec** (hard deadline 20:00 UTC); screenshot of the confirmation saved (P9.4).

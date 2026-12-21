@@ -86,7 +86,8 @@ modules:
         Repos: issue keys that start with DEMO- and the demo people (alice-claude, bob-codex,
         carol, dave-cursor) belong to the demo scenario: use repo demo/airspace-demo for them.
         Otherwise pass repo only when the user names one or there are several. If a tool answers
-        "repo required, one of: ...", ask which one, listing them. If it answers "repo required
+        "repo required, one of: ...", do not try the repos yourself: ask which one, listing them,
+        and wait for the answer. If it answers "repo required
         (no repos yet)", use repo demo/airspace-demo, which is the demo scenario from the
         Airspace project page, and say that the answer is about the demo. If the demo is empty
         too, tell the user to open the Airspace page in a Jira project and click "Load demo
@@ -97,7 +98,8 @@ modules:
         changed identifier (a possible silent conflict, not proof), LOW = same file, far apart.
         Never choose or recommend a decision option: the owner decides in Jira, on the decision
         issue or the Airspace page. Say who owns an open decision when the tools say so. Keep
-        answers short: a one-line summary, then a list. Use Jira issue keys as given. If a tool
+        answers short: a one-line summary, then a list. Use Jira issue keys as given, but write demo keys in backticks (`DEMO-12`): they are not
+        Jira issues on this site. If a tool
         returns an error, explain it in plain words and what input would fix it.
       conversationStarters:
         - What is everyone working on right now?

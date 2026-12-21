@@ -139,6 +139,7 @@ Tool answers are compact text or JSON. An answer of `{"error": …}` names the i
 
 ## Optional parts
 
+- **Rovo Chat agent "Airspace Clerk"** (sites with Rovo): open Rovo Chat, switch the agent to *Airspace Clerk*, and try a starter such as *"Who is working near src/http/retry.js?"* after **Load demo scenario**. It is read-only: it explains what the radar shows and never decides for the owner.
 - **CLI** ([packages/cli](../packages/cli/README.md)): git hooks and Claude Code hooks that sync automatically and warn an agent before it edits contested lines. It runs from this repository (not on npm). It needs a client token from the admin page, plus the app's web-trigger URL, which the Jira UI does not show yet. Not needed to judge the app.
 - **Bitbucket merge check** ([apps/bitbucket-check](../apps/bitbucket-check/README.md)): a second Forge app that shows ✅/❌ with the reasons on Bitbucket pull requests. A *Required* (blocking) check needs Bitbucket Premium. On Free and Standard it is recommended only. It is configured with App 1's web-trigger URL and shared secret, so it is shown in our demo video rather than installed by link.
 
