@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- One 1920x1080 overlay for the video edit, exported as a transparent PNG by
+     ../video/assemble.py (headless Chrome). ?text=... draws a caption bar at the bottom;
+     ?slate=1&text=... draws an opaque placeholder card for a scene not recorded yet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airspace caption</title>
+<style>
+  :root { --bg: #0b1220; --line: #24314d; --muted: #93a1bd; --accent: #4c9aff; --text: #e8eefc; }
+  html, body { margin: 0; width: 1920px; height: 1080px; background: transparent; overflow: hidden; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  .cap { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); max-width: 1600px;
+         background: rgba(11, 18, 32, 0.88); border: 2px solid var(--line); border-left: 8px solid var(--accent);
+         border-radius: 18px; padding: 22px 38px; font-size: 40px; font-weight: 600; line-height: 1.3;
+         text-align: center; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45); }
+  .slate { position: absolute; inset: 0; background: var(--bg); display: flex; flex-direction: column;
+           align-items: center; justify-content: center; gap: 28px; }
+  .slate .k { font-size: 34px; color: var(--accent); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .slate .t { font-size: 72px; font-weight: 700; }
+  .slate .d { font-size: 34px; color: var(--muted); }
+</style>
+</head>
+<body>
+<script>
+  const q = new URLSearchParams(location.search);
+  const text = q.get('text') || '';
+  if (q.get('slate')) {
+    const s = document.createElement('div');
+    s.className = 'slate';
+    s.innerHTML = '<div class="k"></div><div class="t"></div><div class="d">recording missing: placeholder for the timing preview</div>';
+    s.querySelector('.k').textContent = q.get('scene') ? `scene ${q.get('scene')}` : '';
+    s.querySelector('.t').textContent = text;
+    document.body.appendChild(s);
+  } else if (text) {
+    const c = document.createElement('div');
+    c.className = 'cap';
+    c.textContent = text;
+    document.body.appendChild(c);
+  }
+</script>
+</body>
+</html>

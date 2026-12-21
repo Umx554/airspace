@@ -42,7 +42,7 @@ Nobody on the team narrates, so the voice is generated with Chatterbox: see [voi
 - **Render one scene first and listen** before rendering all 13. Re-render a weak scene with another `--seed` instead of keeping it.
 - **Natural pauses are built in** (between sentences and scenes). Don't cut them out in the edit: wall-to-wall speech sounds machine-made.
 - **Light editing only:** the script levels to −14 LUFS. No extra noise reduction, pitch or "voice enhancer" effects.
-- **Lay the voice down first, then cut the screen recording to it,** using the real start times in `out/cues.txt`.
+- **Lay the voice down first, then cut the screen recording to it,** using the real start times in `out/cues.txt`. [`video/assemble.py`](video/assemble.py) does this in one command (see *Edit and upload*).
 - **Say it in Devpost:** the narration is AI-generated (Chatterbox watermarks its audio).
 
 ## Recording checklist
@@ -61,6 +61,9 @@ Nobody on the team narrates, so the voice is generated with Chatterbox: see [voi
 - email addresses, account names that aren't the demo personas, OAuth screens that show an email
 
 **Edit and upload**
+- [ ] Save each recorded scene, trimmed to the part you want shown, as `video/clips/scene-NN.mp4` (`.mov`, `.mkv` or `.webm` also work): scenes **03, 04, 05, 06, 07, 08, 12**. Scenes 1, 2, 9, 10, 11 and 13 come from the cards, so don't record them. Clip audio is dropped.
+- [ ] `cd docs/submission/video && python3 assemble.py --plan` shows every scene's slot and how its clip fits. A short clip holds its last frame, and a long one is sped up to 1.6× at most. Past 1.6× the plan marks it `!!` and the end gets cut, so trim that clip first.
+- [ ] `python3 assemble.py --preview` gives a quick 640×360 check. `python3 assemble.py` builds the final 1920×1080 `video/out/airspace-demo.mp4`, with the voice, the shot-list captions over the recordings and a fade at each end, and fails if it runs to 5:00. Before the voice exists, `--no-voice --placeholders` builds a silent timing preview from the planned times.
 - [ ] Final length under 5:00. Check that 0:00–3:05 still tells the whole story on its own.
 - [ ] No music, or royalty-free music only. No copyrighted music, logos or footage. Atlassian product UI is fine, as it's the platform we build on.
 - [ ] Captions: on YouTube, Subtitles → Add → **Upload file → Without timing** with [`VIDEO-transcript.txt`](VIDEO-transcript.txt) (the narration column, about 610 words ≈ 4:05 at 150 wpm), and YouTube times it to the audio. If the spoken words changed, edit the file first.
