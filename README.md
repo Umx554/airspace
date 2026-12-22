@@ -64,13 +64,19 @@ An AI can merge the text of a conflict in seconds. It can't know whose intent sh
 No CLI, no tokens, no repository needed.
 
 1. Install Airspace on your Jira Cloud site: [**Install Airspace**](https://developer.atlassian.com/console/install/322bfdcd-0c4e-4284-99b9-858c0a6e8b80?signature=AYABeGtdSODKkSaov0iKMmrlpS0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBCiuu2cuIG2HMpoReO6JPhAAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDMcpW8WvHJcvLxwtCAIBEIA7%2FUsFZ272hgwAkk%2BUQNyyFsupBtyorPB9MYmd0hyg7cEJfwCyZ36khYhq3n5jTGavb8XDtuG44H4JjZ0AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHaUcQs%2FaBN790WxkSSnqsGAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMW3mh5ggA51dA0dyCAgEQgDv2u%2F7R4te0C%2FmtoH4THp7vwLk372Hk5csYO%2BG%2BysKZBJiK4H7ZJBJM3KhD%2BFsqnbgHu0OlsdgPaeotyQAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASzT9OE4sETC5EYzz%2FEcw38AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAyxBYUSoQLy6BvLHewCARCAO%2BSXtpRx%2BkcCgzwNYHcVC2UFsmlrBmtp%2Brd8uDCcmG%2Bupcf31vMtpJwpj3NunuxNmiJ83l%2BH3q5Qq4G2AgAAAAAMAAAQAAAAAAAAAAAAAAAAALm74KlUz1BZrxs5%2Bbr0jE3%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKSUbe6iOY%2FAR2EL5pCWhhs2%2FJcl21WEe3bktzTu6FxTD9taVeFL8MyKgIr8yyAGX6un1Vaj54PHnOz2xO%2F6JUNR2M%3D&product=jira)
-2. Open any Jira project and select **Airspace** in the project's navigation. It is a project page, so it's in the sidebar or in the project's apps/tabs menu, depending on your Jira layout.
+2. Open any Jira project and select the **Airspace** tab, next to Summary, List and Board. On some layouts it is under the project's **More** menu or in the sidebar's apps section. The very first load on a new site can take up to 30 seconds while the app sets itself up.
 3. Click **Load demo scenario**. It loads four simulated sessions into a separate demo repo, `demo/airspace-demo`, and the real engine analyses them:
    - two agents on the same lines of `src/http/retry.js` (HIGH, with an open decision)
    - a human working nearby in `src/http/client.js` (MED)
    - a shared identifier `MAX_BACKOFF` across files (POSSIBLE, a silent conflict)
    - one agent far away
+
+   ![The Airspace tab in a Jira project, freshly installed, with the Load demo scenario button](docs/img/install-airspace-tab.jpg)
+
 4. Under **Decisions**, read both intents and pick an option. The merge plan updates to follow your choice.
+
+   ![A decision in Jira: both intents side by side, and the options to pick from](docs/img/install-decision.jpg)
+
 5. **Reset demo** removes everything again. The demo never creates Jira issues or links.
 
 The full walkthrough, including the issue panel, the admin page and MCP, is in [docs/JUDGES.md](docs/JUDGES.md).
