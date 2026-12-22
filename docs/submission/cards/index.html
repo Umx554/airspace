@@ -34,6 +34,7 @@
   .lead { font-size: 54px; line-height: 1.3; color: var(--muted); margin-top: 48px; max-width: 1500px; }
   .lead b { color: var(--text); font-weight: 600; }
   .src { position: absolute; left: 160px; bottom: 90px; font-size: 26px; color: var(--muted); }
+  .src.cite { font-size: 20px; line-height: 1.45; right: 160px; bottom: 70px; }
   .brand { position: absolute; right: 160px; bottom: 90px; font-size: 26px; color: var(--muted); font-weight: 600; }
   .brand::before { content: ""; display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); margin-right: 12px; vertical-align: 2px; }
 
@@ -158,9 +159,9 @@
   <!-- 1. Hook: stat -->
   <section class="card" data-scene="1" data-name="02-stat">
     <div class="stat">27.7%</div>
-    <p class="stat-text">of ~107,000 AI-agent pull requests had merge conflicts.</p>
+    <p class="stat-text">of 107,000+ AI-agent pull requests had merge conflicts.</p>
     <p class="lead">Every agent works in its own branch, blind to the others.</p>
-    <div class="src">AgenticFlict, arXiv 2604.03551</div>
+    <div class="src cite">Source: D. Ogenrwot and J. Businge, “AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub,” arXiv:2604.03551, 2026.<br>27.67% of 107K+ agentic PRs from 59K+ GitHub repositories, by deterministic merge simulation.</div>
     <div class="brand">Airspace</div>
   </section>
 
@@ -269,7 +270,7 @@
     <p class="lead" style="margin-top:24px"><b>Conflicts, decided early.</b></p>
     <div class="try">
       <div>Try it in 2 minutes: install link in the README</div>
-      <div><code>github.com/Umx554/airspace</code></div>
+      <div><code>github.com/airspace-team/airspace</code></div>
     </div>
     <div class="cats"><span class="cat">Apps for Software Teams</span><span class="cat">Best app with Atlassian MCP</span></div>
     <svg class="radar" viewBox="0 0 200 200" aria-hidden="true">

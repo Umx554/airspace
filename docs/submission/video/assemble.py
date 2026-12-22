@@ -58,6 +58,19 @@ CARD_SCENES = {
     11: [("06-privacy", 1.0)],
     13: [("07-end", 1.0)],
 }
+# Animated cards (../cards/render-anim.mjs), rendered at each scene's exact length. The problem
+# card is one animated card whose lines appear on the spoken sentences (words.json, if present).
+ANIM_SCENES = {
+    1: ["01-title", "02-stat"],
+    2: ["03-problem"],
+    9: ["04-recap"],
+    10: ["05-architecture"],
+    11: ["06-privacy"],
+    13: ["07-end"],
+}
+ANIM_SPLIT = {1: "Across"}  # scene 1: the stat card comes in on this word (else 45/55)
+PROBLEM_CUES = ["late", "Whoever", "some"]  # scene 2: Late / wrong person / invisible; Noise 2.5 s later
+RENDER_ANIM = CARDS / "render-anim.mjs"
 CLIP_EXT = (".mp4", ".mov", ".mkv", ".webm")
 
 
@@ -97,6 +110,30 @@ def overlay_png(chrome: str, dest: Path, **params: str) -> Path:
     return dest
 
 
+def spoken_at(words: list[dict], word: str, after: float) -> float | None:
+    """When `word` is first said after `after` (seconds on the voice track), from words.json."""
+    for w in words:
+        if w["start"] >= after and w["text"].strip(".,!?\"'") == word:
+            return w["start"]
+    return None
+
+
+def anim_parts(n: int, t0: float, slot: float, words: list[dict]) -> list[tuple[str, float, str]]:
+    """(card, seconds, extra page query) for an animated card scene."""
+    names = ANIM_SCENES[n]
+    if len(names) == 2:
+        cut = spoken_at(words, ANIM_SPLIT.get(n, ""), t0) if words else None
+        first = (cut - t0 - 0.3) if cut and 3 < cut - t0 < slot - 3 else slot * 0.45
+        return [(names[0], first, ""), (names[1], slot - first, "")]
+    query = ""
+    if names[0] == "03-problem" and words:
+        at = [spoken_at(words, w, t0) for w in PROBLEM_CUES]
+        if all(at):
+            rel = [max(0.3, a - t0) for a in at]
+            query = "reveal=" + ",".join(f"{x:.2f}" for x in rel + [min(slot - 1.0, rel[-1] + 2.5)])
+    return [(names[0], slot, query)]
+
+
 def plan(args: argparse.Namespace) -> tuple[list[dict], float, Path | None]:
     """Slots from the voice (or VIDEO.md), and each scene's picture source."""
     scenes = load_scenes()
@@ -116,6 +153,9 @@ def plan(args: argparse.Namespace) -> tuple[list[dict], float, Path | None]:
         if sorted(starts) != [sc["n"] for sc in scenes]:
             sys.exit("cues.json and VIDEO.md list different scenes: re-render the voiceover")
     total = end + END_HOLD
+    words_path = args.voice_dir / "words.json"
+    words = ([w for w in json.loads(words_path.read_text())["words"] if w.get("type") == "word"]
+             if voice and words_path.exists() else [])
     order = [sc["n"] for sc in scenes]
     rows = []
     for i, sc in enumerate(scenes):
@@ -133,6 +173,10 @@ def plan(args: argparse.Namespace) -> tuple[list[dict], float, Path | None]:
                           else f"speed {speed:.2f}x" if speed > 1.0 else "exact")
             if d / row["slot"] > MAX_SPEED:
                 row["fit"] = f"!! {d:.0f}s clip > {MAX_SPEED}x slot: end cut by {shown - row['slot']:.1f}s, trim it"
+        elif n in ANIM_SCENES and args.anim:
+            parts = anim_parts(n, t0, row["slot"], words)
+            row.update(kind="anim", src=parts, captions=[],
+                       fit="animated: " + " + ".join(f"{c} {d:.1f}s" for c, d, _ in parts))
         elif n in CARD_SCENES:
             cards = [(PNG / f"{name}.png", share) for name, share in CARD_SCENES[n]]
             if not all(p.exists() for p, _ in cards):  # e.g. step PNGs not exported: use the full card
@@ -157,7 +201,15 @@ def encode_scene(row: dict, i: int, args: argparse.Namespace, chrome: str | None
     if row["kind"] == "missing":
         slate = overlay_png(chrome, OUT / "overlays" / f"slate-{row['n']:02d}.png", slate="1", scene=str(row["n"]), text=row["name"])
         row = {**row, "kind": "cards", "src": [(slate, 1.0)]}
-    if row["kind"] == "cards":
+    if row["kind"] == "anim":
+        for j, (card, secs, query) in enumerate(row["src"]):
+            mp4 = render_anim(card, secs, query)
+            inputs += ["-i", str(mp4)]
+            chains.append(f"[{j}:v]{fit},fps={FPS},tpad=stop_mode=clone:stop_duration=1,trim=duration={secs:.3f},"
+                          f"setpts=PTS-STARTPTS,format=yuv420p[c{j}]")
+        k = len(row["src"])
+        chains.append("".join(f"[c{j}]" for j in range(k)) + f"concat=n={k}:v=1:a=0[base]")
+    elif row["kind"] == "cards":
         for j, (png, share) in enumerate(row["src"]):
             inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{slot * share:.3f}", "-i", str(png)]
             chains.append(f"[{j}:v]{fit},fps={FPS},format=yuv420p[c{j}]")
@@ -191,6 +243,19 @@ def encode_scene(row: dict, i: int, args: argparse.Namespace, chrome: str | None
          "-pix_fmt", "yuv420p", "-an", str(seg)])
 
 
+def render_anim(card: str, secs: float, query: str) -> Path:
+    """The card's animation at this exact length, cached in out/anim/ by card, length and query."""
+    key = f"{card}-{secs:.2f}" + (f"-{abs(hash(query)) % 10**6}" if query else "")
+    dest = OUT / "anim" / f"{key}.mp4"
+    if not dest.exists():
+        tmp = OUT / "anim" / "tmp"
+        tmp.mkdir(parents=True, exist_ok=True)
+        cmd = ["nice", "-n", "10", "node", str(RENDER_ANIM), "--len", f"{secs + 0.2:.2f}", "--out", str(tmp)]
+        run(cmd + (["--query", query] if query else []) + [card])
+        (tmp / f"{card}.mp4").rename(dest)
+    return dest
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--clips", type=Path, default=HERE / "clips", help="folder with scene-NN.mp4 recordings")
@@ -200,9 +265,15 @@ def main() -> None:
     ap.add_argument("--preview", action="store_true", help="640x360, fast and small, for checking the cut")
     ap.add_argument("--placeholders", action="store_true", help="a slate for each missing recording instead of failing")
     ap.add_argument("--no-captions", action="store_true", help="leave the VIDEO.md captions out")
+    ap.add_argument("--static-cards", action="store_true", help="the card PNGs instead of the animated cards")
+    ap.add_argument("--no-sfx", action="store_true", help="leave out the sound-effects track (voice dir sfx-track.wav)")
     ap.add_argument("-o", "--output", type=Path, help="default out/airspace-demo.mp4 (or -preview.mp4)")
     args = ap.parse_args()
     args.size = (640, 360) if args.preview else (1920, 1080)
+    args.anim = not args.static_cards
+    if args.anim and not shutil.which("node"):
+        print("node not found: using the static card PNGs")
+        args.anim = False
     args.preset, args.crf = ("ultrafast", 30) if args.preview else ("medium", 18)
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
@@ -211,7 +282,7 @@ def main() -> None:
     rows, total, voice = plan(args)
     print(f"{'scene':<44} {'start':>6} {'slot':>6}  picture")
     for r in rows:
-        src = r["src"].name if r["kind"] == "clip" else "cards" if r["kind"] == "cards" else "-"
+        src = r["src"].name if r["kind"] == "clip" else r["kind"] if r["kind"] in ("cards", "anim") else "-"
         cap = f"  +{len(r['captions'])} caption" if r["captions"] else ""
         print(f"{r['n']:2d}. {r['name']:<40} {r['t0']:6.1f} {r['slot']:6.1f}  {src}: {r['fit']}{cap}")
     print(f"total {int(total // 60)}:{total % 60:04.1f}" + ("" if total < 300 else "   !! over 5:00, the Codegeist limit"))
@@ -245,9 +316,18 @@ def main() -> None:
     dest = args.output or OUT / ("airspace-demo-preview.mp4" if args.preview else "airspace-demo.mp4")
     # The voice is padded to the video's exact length and the mux stops at the shorter stream.
     # Not "-af apad" with an output "-t": that never finishes on ffmpeg 9.1 (Linux), #96 review.
-    audio = (["-i", str(voice), "-map", "0:v", "-map", "1:a", "-af", f"apad=whole_dur={total:.3f}", "-shortest",
-              "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-             if voice else ["-map", "0:v", "-an", "-t", f"{total:.3f}"])
+    # The sound-effects track (sound.py) sits on the same timeline as the voice and is mixed under it.
+    sfx = args.voice_dir / "sfx-track.wav"
+    if voice and sfx.exists() and not args.no_sfx:
+        audio = ["-i", str(voice), "-i", str(sfx), "-filter_complex",
+                 "[1:a]aformat=channel_layouts=stereo[v];[v][2:a]amix=inputs=2:normalize=0:duration=longest,"
+                 f"loudnorm=I=-14:TP=-1.5:LRA=11,apad=whole_dur={total:.3f}[a]",
+                 "-map", "0:v", "-map", "[a]", "-shortest", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    elif voice:
+        audio = ["-i", str(voice), "-map", "0:v", "-map", "1:a", "-af", f"apad=whole_dur={total:.3f}", "-shortest",
+                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+    else:
+        audio = ["-map", "0:v", "-an", "-t", f"{total:.3f}"]
     run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video), *audio, "-c:v", "copy",
          "-movflags", "+faststart", str(dest)])
     got = duration(dest)
