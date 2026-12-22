@@ -1,13 +1,15 @@
-# Devpost submission: Airspace (draft for P9.2)
+# Devpost submission: Airspace
 
-Draft text for the Codegeist 2026 Devpost form, one section per form field. Copy each block into the matching field. Items marked **TODO** must be filled in on submission day.
+Submitted on 22 December 2026 at 17:48 UTC: https://devpost.com/software/airspace-2orl1b
+
+The text submitted to the Codegeist 2026 Devpost form, one section per form field.
 
 | Field | Value |
 |---|---|
 | Project name | Airspace |
 | Category | **Apps for Software Teams** |
-| Bonus prizes | **Best app with Atlassian MCP** and **Best Agents** (select both, each with its own write-up below) |
-| Install link | The **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes) (production app, distribution "Sharing with anyone", verified on a clean site) |
+| Bonus prize | **Best app with Atlassian MCP** (the form allows one bonus only; the Best Agents write-up below is kept for reference) |
+| Install link | https://airspace-team.github.io/install (forwards to the **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes)) (production app, distribution "Sharing with anyone", verified on a clean site) |
 | Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (ElevenLabs voice)* |
 | Repository | https://github.com/airspace-team/airspace (MIT, public since 21 Dec, link checked logged out) |
 | Team | Umer Nazir (@Umx554), Muhammad Abdullah (@L0adn9), Muhammad Noorullah Baig (@noorullahbaig) |
@@ -191,9 +193,9 @@ The demo video's narration is AI-generated: narration voice by ElevenLabs (eleve
 ## Submission-day checklist
 
 - [ ] Video public on YouTube, under 5 minutes, opens logged out (P9.1); paste the link above.
-- [ ] Repository public, MIT license visible, README renders (P9.3).
-- [ ] Install link in README still installs the production app on a clean site.
-- [ ] Test count under "Accomplishments" re-checked on main (517 after #108).
-- [ ] Category **Apps for Software Teams** and both bonuses selected: **Best app with Atlassian MCP** and **Best Agents**, each with its write-up.
-- [ ] Both team members added on Devpost.
-- [ ] Submitted by **18:00 UTC on 22 Dec** (hard deadline 20:00 UTC); screenshot of the confirmation saved (P9.4).
+- [x] Repository public, MIT license visible, README renders (P9.3).
+- [x] Install link in README still installs the production app on a clean site (Umar's system test, 22 Dec).
+- [x] Test count under "Accomplishments" re-checked on main (517 after #108).
+- [x] Category **Apps for Software Teams** and the bonus **Best app with Atlassian MCP** selected (one bonus per submission).
+- [x] All three team members added on Devpost.
+- [x] Submitted at **17:48 UTC on 22 Dec**, before the 18:00 target (hard deadline 20:00 UTC) (P9.4).
