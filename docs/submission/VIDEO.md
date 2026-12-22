@@ -90,7 +90,8 @@ Nobody on the team narrates, so the voice is AI-generated. The final cut uses an
 > Sources:
 > [1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," arXiv:2604.03551, 2026. https://arxiv.org/abs/2604.03551 (27.67% of 107K+ agent pull requests had textual merge conflicts, by merge simulation; the "more than one in four" in the video.)
 > [2] A. Khatua, H. Zhu, P. Tran et al., "CooperBench: Why Coding Agents Cannot be Your Teammates Yet," arXiv:2601.13295, 2026. https://arxiv.org/abs/2601.13295
-> [3] D. Sarkar, "Before the Pull Request: Mining Multi-Agent Coordination," arXiv:2606.19616, 2026. https://arxiv.org/abs/2606.19616
+> [3] H. Özaytürk and F. Buzluca, "Coordinating Agents on a Shared Git Workspace: An Empirical Study of Action-Space Observation for Agentic Software Engineering," ESEM 2026, LIPIcs vol. 394, doi:10.4230/LIPIcs.ESEM.2026.18. https://doi.org/10.4230/LIPIcs.ESEM.2026.18
+> [4] D. Sarkar, "Before the Pull Request: Mining Multi-Agent Coordination," arXiv:2606.19616, 2026. https://arxiv.org/abs/2606.19616
 >
 > Narration is AI-generated: ElevenLabs voice (elevenlabs.io); sound effects also generated with ElevenLabs. No music. App screens are real screenshots and recordings of the production app; labels and title cards are added to explain them.
 
