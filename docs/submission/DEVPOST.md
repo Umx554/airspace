@@ -8,8 +8,8 @@ Draft text for the Codegeist 2026 Devpost form, one section per form field. Copy
 | Category | **Apps for Software Teams** |
 | Bonus prize | **Best app with Atlassian MCP** |
 | Install link | The **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes) (production app, distribution "Sharing with anyone", verified on a clean site) |
-| Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (Chatterbox, open source)* |
-| Repository | https://github.com/Umx554/airspace (MIT). **TODO**: the repo must be public first (P9.3) |
+| Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (ElevenLabs voice)* |
+| Repository | https://github.com/airspace-team/airspace (MIT, public since 21 Dec, link checked logged out) |
 | Team | Umer Nazir (@Umx554), Muhammad Abdullah (@L0adn9) |
 
 ---
@@ -28,7 +28,11 @@ Our own team works with several AI coding agents at once: Claude Code in one bra
 2. **The wrong person resolves it.** Whoever merges second settles it, and that is often an agent, not the owner of the code.
 3. **Some conflicts are invisible.** Git merges two branches "cleanly", but one renamed or changed something the other relies on, and the behaviour breaks.
 
-The research agrees. In a study of about 107,000 agent pull requests, **27.7% had textual merge conflicts** (AgenticFlict, arXiv 2604.03551). Paired agents succeed about 30% less often than agents working alone (CooperBench, arXiv 2601.13295). And just making concurrent work visible cut destructive concurrent edits by about **47%** (ESEM 2026).
+The research agrees. Merge-simulating more than 107,000 agent pull requests on GitHub found that **27.67% had textual merge conflicts** [1]. Agents that have to cooperate succeed about 30% less often than agents working alone [2]. And just letting agents see each other's actions on a shared git workspace cut destructive concurrent edits by about **47%** [3].
+
+[1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," arXiv:2604.03551, 2026.
+[2] A. Khatua, H. Zhu, P. Tran et al., "CooperBench: Why Coding Agents Cannot be Your Teammates Yet," arXiv:2601.13295, 2026.
+[3] H. Özaytürk and F. Buzluca, "Coordinating Agents on a Shared Git Workspace: An Empirical Study of Action-Space Observation for Agentic Software Engineering," ESEM 2026, LIPIcs vol. 394, doi:10.4230/LIPIcs.ESEM.2026.18.
 
 We stopped seeing a merge conflict as a git problem. A conflict is a signal: two changes affect the same behaviour, and someone has to decide. Git only sees code after you're done. We wanted something that sees it while you work, and puts the decision in front of the right person on day one, not at merge time.
 
@@ -107,6 +111,8 @@ We also coordinated our own work the Airspace way: every agent on the team claim
 - Deeper semantic checks for silent conflicts.
 - Publishing the CLI to npm and showing the web-trigger URL on the admin page, so setup takes one command.
 - A Marketplace listing.
+- **Owner-delegated decisions, injection-safe.** The owner's own signed-in agent can decide on their behalf, by rules the owner sets in Jira (e.g. keep both when the lines don't overlap), and every choice is logged on the decision issue as theirs ("decided by <owner> via <agent>"). Guarded against prompt injection: the decide tool accepts only the owner's own OAuth identity, the choice is one of the fixed options (never free text the agent was told to run), text found in code, issues, PR descriptions or another agent's intent is treated as data and can't trigger a decision, the agent must cite the owner rule it applied, and anything a rule doesn't cover goes back to the owner.
+- **Richer resolutions.** Change a decision after it's made, and pass the owner's note (today saved as a comment on the Jira decision issue) into each agent's briefing, so custom instructions reach the agents directly.
 
 ---
 
@@ -163,7 +169,7 @@ The Bitbucket merge check is configured with App 1's secret, so it is shown in t
 
 `forge` · `jira` · `bitbucket` · `atlassian-mcp` · `rovo` · `forge-sql` · `forge-kvs` · `ui-kit` · `react` · `node.js` · `javascript` · `git` · `claude-code` · `mcp`
 
-The demo video's narration is AI-generated with Chatterbox (open source); everything shown on screen is the real app.
+The demo video's narration is AI-generated (an ElevenLabs voice); everything shown on screen is the real app.
 
 ## Honest limits (we say these in the write-up on purpose)
 

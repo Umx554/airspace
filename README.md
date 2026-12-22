@@ -17,7 +17,10 @@ Teams now run several AI coding agents (Claude Code, Cursor, Codex, Copilot, Rov
 3. **Some conflicts are invisible.** Git merges two branches "cleanly", but one renamed or changed something the other relies on, and the behaviour breaks.
 4. **It's noisy.** Lockfile and formatting conflicts take attention away from the real ones.
 
-Research behind the problem, from our [PRD](docs/PRD.md#2-problem): 27.7% of ~107k agent pull requests have textual merge conflicts (AgenticFlict, arXiv 2604.03551), and making concurrent activity visible cut destructive concurrent edits by ~47% (ESEM 2026).
+Research behind the problem, from our [PRD](docs/PRD.md#2-problem): 27.67% of 107K+ AI-agent pull requests had textual merge conflicts in merge simulation [1], and letting agents see each other's activity in a shared Git workspace cut destructive concurrent edits by ~47% on SWE-Bench Pro [2].
+
+[1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," [arXiv:2604.03551](https://arxiv.org/abs/2604.03551), 2026.  
+[2] H. Özaytürk and F. Buzluca, "Coordinating Agents on a Shared Git Workspace: An Empirical Study of Action-Space Observation for Agentic Software Engineering," ESEM 2026, LIPIcs vol. 394, [doi:10.4230/LIPIcs.ESEM.2026.18](https://doi.org/10.4230/LIPIcs.ESEM.2026.18).
 
 A conflict is a signal that two changes affect the same behaviour and someone has to decide. Airspace moves that decision to the moment the overlap starts, and gives it to the right person.
 
@@ -51,6 +54,10 @@ radar  →  decision issue in Jira, routed to the right person  →  merge order
    The optional Bitbucket merge check shows this verdict on the pull request. When a pull request merges, the next branch in the plan is cleared.
 
 Airspace never locks a file and never blocks anyone's work. Rules make the decisions, not an LLM. No model reads your code.
+
+### Why not let an AI just resolve the conflict?
+
+An AI can merge the text of a conflict in seconds. It can't know whose intent should win. In the demo, one agent adds retry jitter and another caps the backoff: blending the code is easy, but "cap first, jitter on top" is a product decision, and today the agent that happens to merge second makes it silently. Some conflicts never even reach git: a setting changed in two different files merges cleanly and still breaks behaviour, so there is nothing for an AI to resolve. Airspace sends the decision to the owner in Jira while the work is still in progress, before either agent spends its run on a change that will be thrown away, and the merge order and the Bitbucket check then follow what the owner decided.
 
 ## Try it in 2 minutes
 
@@ -219,7 +226,7 @@ mise exec node@24 -- npm run test:engine:coverage
 ## Team
 
 - **Umer Nazir** ([@Umx554](https://github.com/Umx554)), owner
-- **Muhammad Abdullah** (@L0adn9): CLI, briefing ranker and agent skill
+- **Muhammad Abdullah** ([@L0adn9](https://github.com/L0adn9)): CLI, briefing ranker and agent skill
 
 ## License
 
@@ -239,4 +246,4 @@ mise exec node@24 -- npm run test:engine:coverage
 
 ## Contributing
 
-AI agents: follow [AGENTS.md](AGENTS.md). Humans: start with [docs/COLLABORATION.md](docs/COLLABORATION.md). Work items are GitHub issues, one per PLAN.md sub-phase. Run `scripts/agent next` to see what's open.
+See [CONTRIBUTING.md](CONTRIBUTING.md); security reports go through [SECURITY.md](SECURITY.md). AI agents: follow [AGENTS.md](AGENTS.md). Humans: start with [docs/COLLABORATION.md](docs/COLLABORATION.md). Work items are GitHub issues, one per PLAN.md sub-phase. Run `scripts/agent next` to see what's open.
