@@ -200,7 +200,7 @@ Decision issues in Jira contain the intents, branches, paths and line ranges, ne
 
 ## Tests
 
-- **517 tests** with `node --test`, all passing on Node 24 (one more, a known race, is marked todo). They cover the engine, CLI, Jira app, Bitbucket check, coordination scripts and the skill. CI runs them on every PR.
+- **517 tests** with `node --test` on Node 24: 516 pass, and one, a known race between two simultaneous decisions, is marked todo. They cover the engine, CLI, Jira app, Bitbucket check, coordination scripts and the skill. CI runs them on every PR.
 - **Engine coverage: 99.77% of lines.** CI fails the build below 90%. Jira app coverage is 97.83% of lines, also enforced at 90% or more.
 - **Scenario tests:**
   - A real temporary git repo with overlapping branches through the whole decision lifecycle (Gate 1).
