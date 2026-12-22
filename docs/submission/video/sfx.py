@@ -99,6 +99,32 @@ class Mix:
             w.writeframes(out.tobytes())
 
 
+def make_bed(seconds: float, path: str | Path) -> None:
+    """The background texture: soft, slowly moving air with no notes, beat or melody (not music).
+
+    Stereo pink-noise body that breathes at 0.07/0.083 Hz under a slow phaser, a quiet airy
+    shimmer at 0.11 Hz, and warm low noise at 0.045 Hz; seeded, so every build is identical.
+    Mix it about 10 dB under the voice with sidechain ducking (see assemble.py)."""
+    import subprocess
+
+    d = f"{seconds:.3f}"
+    lfo = lambda base, depth, hz, phase: f"volume='{base}+{depth}*sin(2*PI*t*{hz}+{phase})':eval=frame"
+    graph = ";".join([
+        f"[0]highpass=f=90,lowpass=f=1100,lowpass=f=1100,{lfo(0.75, 0.25, 0.07, 0)}[l]",
+        f"[1]highpass=f=90,lowpass=f=1000,lowpass=f=1000,{lfo(0.75, 0.25, 0.083, 1.7)}[r]",
+        "[l][r]join=inputs=2:channel_layout=stereo,aphaser=in_gain=0.6:out_gain=0.9:delay=4:decay=0.5:speed=0.1:type=s[body]",
+        f"[2]highpass=f=6500,lowpass=f=11000,{lfo(0.5, 0.5, 0.11, 0.6)},volume=-30dB,aformat=channel_layouts=stereo,extrastereo=m=1.5[air]",
+        f"[3]lowpass=f=140,lowpass=f=140,{lfo(0.8, 0.2, 0.045, 2.4)},volume=-4dB,aformat=channel_layouts=stereo[warm]",
+        f"[body][air][warm]amix=inputs=3:normalize=0,afade=t=in:d=2,afade=t=out:st={max(0.0, seconds - 3):.3f}:d=3,"
+        "loudnorm=I=-26:TP=-6:LRA=6[out]",
+    ])
+    srcs = []
+    for color, seed in (("pink", 11), ("pink", 23), ("white", 37), ("brown", 41)):
+        srcs += ["-f", "lavfi", "-i", f"anoisesrc=d={d}:c={color}:r={RATE}:s={seed}:a=0.5"]
+    subprocess.run(["nice", "-n", "10", "ffmpeg", "-loglevel", "error", "-y", *srcs, "-filter_complex", graph,
+                    "-map", "[out]", "-ar", str(RATE), str(path)], check=True)
+
+
 def demo(path: Path) -> None:
     """Every sound in the order it is used in the video, ~9 s."""
     m = Mix(9.5)
@@ -120,7 +146,11 @@ def demo(path: Path) -> None:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--demo", type=Path, help="write the review reel to this WAV")
+    ap.add_argument("--bed", type=Path, help="write a 25 s sample of the background texture to this WAV")
     a = ap.parse_args()
+    if a.bed:
+        make_bed(25, a.bed)
+        print(f"wrote {a.bed}")
     if a.demo:
         demo(a.demo)
         print(f"wrote {a.demo}")
