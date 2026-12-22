@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/airspace-team/airspace.git"
+  },
   "workspaces": [
     "packages/engine",
     "packages/cli",
