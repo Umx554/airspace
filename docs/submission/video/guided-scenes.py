@@ -70,14 +70,11 @@ def main() -> None:
     def clerk_steps() -> list:
         if not clerk:
             return []
-        return [dict(at=at(8, "Rovo") - 0.1, focus=union(r12["agent_header"], r12["question"]), zoom=1.5, color="accent",
-                     label="Ask the Airspace Clerk, a Rovo agent", sub="In plain words, in Rovo Chat"),
-                dict(at=at(8, "answers"), focus=union(r12["alice_item"], r12["bob_item"]), zoom=1.35, color="accent",
-                     label="Answers from live Airspace data", sub="Who is on which lines of retry.js, and why"),
-                dict(at=at(8, "decisions"), focus=r12b["open_decision_line"], zoom=1.5, color="high", pill="OPEN",
-                     label="…and which decision is still open"),
-                dict(at=at(8, "only"), focus=r12b["chat_panel"], zoom=1.15, color="ok",
-                     label="Read-only: it never picks an option", sub="Only the owner decides, in Jira")]
+        return [dict(at=at(8, "Rovo") - 0.1, focus=union(r12["question"], r12["alice_item"], r12["bob_item"]), zoom=1.2,
+                     color="accent", label="The Airspace Clerk, a Rovo agent, answers from live data",
+                     sub="Who is on which lines of retry.js, and why"),
+                dict(at=at(8, "decisions") - 0.1, focus=r12b["open_decision_line"], zoom=1.3, color="ok", pill="READ-ONLY",
+                     label="Points to the open decision, never picks an option", sub="Only the owner decides, in Jira")]
 
     o3 = r3["rows"]
     rows3 = {k.split()[0] + ("2" if k.endswith("vs carol") and "retry" in k else ""): v for k, v in o3.items()}
