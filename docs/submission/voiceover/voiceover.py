@@ -52,7 +52,7 @@ SAY = [
     (r"\bSQL\b", "S Q L"),
     (r"\bUI Kit\b", "U I Kit"),
     (r"\bREADME\b", "read me"),
-    (r"\bAI\b", "A I"),
+    (r"\bAI\b", "A.I."),  # "A I" came out as one mumbled word
 ]
 
 PAUSE_SENTENCE = 0.32   # seconds of silence between sentences
@@ -110,6 +110,7 @@ def pick_device(want: str) -> str:
     return "cpu"
 
 
+OUT = HERE / "out"  # --out changes it, e.g. for comparing variants
 SPACE = "ResembleAI/Chatterbox"  # the model authors' own demo, on Hugging Face's shared GPUs
 
 
@@ -124,7 +125,7 @@ def render_space(scenes: list[dict], args: argparse.Namespace) -> None:
     token = os.environ.get("HF_TOKEN") or None
     client = Client(SPACE, verbose=False, token=token)
     print(f"backend: space {SPACE} ({'with' if token else 'without'} HF_TOKEN)")
-    out = HERE / "out"
+    out = OUT
     out.mkdir(exist_ok=True)
     rate = None
     for sc in scenes:
@@ -182,7 +183,7 @@ def render(scenes: list[dict], args: argparse.Namespace) -> None:
     sr = model.sr
     silence = lambda sec: torch.zeros(1, int(sr * sec))
 
-    out = HERE / "out"
+    out = OUT
     out.mkdir(exist_ok=True)
     for sc in scenes:
         parts = [silence(PAUSE_LEAD)]
@@ -202,17 +203,17 @@ def render(scenes: list[dict], args: argparse.Namespace) -> None:
         print(f"scene {sc['n']:2d}: {dur:5.1f}s (slot {sc['slot']}s){flag}")
 
 
-def level_and_join(scenes: list[dict]) -> None:
+def level_and_join(scenes: list[dict], speed: float = 1.0) -> None:
     """-14 LUFS per scene, then one track with every scene at its VIDEO.md start time."""
     if not shutil.which("ffmpeg"):
         print("ffmpeg not found: skipped levelling and the full track (the .wav files are ready)")
         return
-    out = HERE / "out"
+    out = OUT
     have = [sc for sc in scenes if (out / f"scene-{sc['n']:02d}.wav").exists()]
     for sc in have:
         src = out / f"scene-{sc['n']:02d}.wav"
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src),
-                        "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-b:a", "192k",
+                        "-af", (f"atempo={speed}," if speed != 1.0 else "") + "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-b:a", "192k",
                         str(src.with_suffix(".mp3"))], check=True)
     if len(have) != len(scenes):
         print("full track skipped: render all scenes first")
@@ -253,8 +254,15 @@ def main() -> None:
     ap.add_argument("--exaggeration", type=float, default=0.5, help="standard model only (README default 0.5)")
     ap.add_argument("--cfg", type=float, default=0.5, help="standard model only; ~0.3 slows a fast speaker")
     ap.add_argument("--seed", type=int, default=7, help="same seed, same take; change it for another take")
+    ap.add_argument("--speed", type=float, default=1.0, help="final speed-up, pitch kept (1.05-1.10 sounds natural)")
+    ap.add_argument("--out", type=Path, help="output folder (default out/), e.g. out-a to compare variants")
     ap.add_argument("--dry-run", action="store_true", help="check text, splitting and timing without the model")
     args = ap.parse_args()
+    global OUT
+    if args.out:
+        OUT = args.out.resolve()
+    if not 0.5 <= args.speed <= 2.0:
+        sys.exit("--speed must be between 0.5 and 2.0 (ffmpeg atempo)")
 
     scenes = load_scenes()
     if args.scenes:
@@ -268,7 +276,7 @@ def main() -> None:
     if not args.ref or not args.ref.is_file():
         sys.exit("--ref <clip.wav> is required: a ~10 s clip of the male voice to use (see the docstring)")
     (render_space if args.backend == "space" else render)(scenes_to_render, args)
-    level_and_join(scenes)
+    level_and_join(scenes, args.speed)
 
 
 if __name__ == "__main__":
