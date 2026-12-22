@@ -6,7 +6,7 @@ Draft text for the Codegeist 2026 Devpost form, one section per form field. Copy
 |---|---|
 | Project name | Airspace |
 | Category | **Apps for Software Teams** |
-| Bonus prize | **Best app with Atlassian MCP** |
+| Bonus prizes | **Best app with Atlassian MCP** and **Best Agents** (select both, each with its own write-up below) |
 | Install link | The **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes) (production app, distribution "Sharing with anyone", verified on a clean site) |
 | Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (ElevenLabs voice)* |
 | Repository | https://github.com/airspace-team/airspace (MIT, public since 21 Dec, link checked logged out) |
@@ -147,11 +147,20 @@ What MCP makes possible:
 - **The skill is open source.** [`skill/SKILL.md`](../../skill/SKILL.md) teaches an agent the protocol: declare, check, report, clearance; never decide a decision itself; never merge past BLOCKED. A test checks that the skill names only tools, inputs and commands that exist.
 - **Verified live in production.** Gate 4: two MCP-only sessions from Claude Code (no CLI, no client token) reported overlapping lines → HIGH overlap → a real decision issue in Jira → `airspace-brief` and `airspace-check` showed it → `airspace-clearance` answered BLOCKED on both branches.
 
+## Best Agents bonus
+
+Airspace is built for a world where several AI agents work on one repository, and it ships its own Rovo agent, **Airspace Clerk** (`rovo:agent`), so the people in Jira can ask about that work in plain words.
+
+- **What it does.** In Rovo Chat, switch the agent to *Airspace Clerk* and ask "Who is working near src/http/retry.js?", "Which merge decisions are open?" or "Brief me on DEMO-12". It names each person or agent, their branch, Jira issue, lines and intent, and points to open decisions and the merge order.
+- **Real data, same actions as MCP.** The Clerk calls two of the five Forge `action` modules that also back the MCP tools (`airspace-brief` and `airspace-check`), so coding agents and people in Jira see one picture from one engine.
+- **Read-only by design.** It has only the two read actions, so it can't change sessions, decisions or merge order, and its prompt forbids choosing or even recommending a decision option: the owner decides in Jira. It reports only what the tools return and never invents sessions, overlaps or line numbers.
+- **Verified live in production.** After **Load demo scenario**, the production Clerk answered "Who is working near src/http/retry.js?" with both agents, their branches, lines and intents, the HIGH overlap and the open decision. A still of that answer is in the demo video.
+
 ---
 
 ## Testing instructions for judges
 
-The full guide is [docs/JUDGES.md](../JUDGES.md). Short version:
+The full guide is [docs/JUDGES.md](https://github.com/airspace-team/airspace/blob/main/docs/JUDGES.md). Short version:
 
 1. **Install** Airspace on a Jira Cloud site with the install link above (you need to be a Jira admin).
 2. Open any Jira project and select **Airspace** in the project's navigation (sidebar apps section or the tabs' "more" menu). The very first load on a new site can take up to about 30 seconds.
@@ -163,13 +172,13 @@ The full guide is [docs/JUDGES.md](../JUDGES.md). Short version:
    ```
    Run `/mcp` in Claude Code → airspace → Authenticate, and ask the agent to declare a session for one of your issues and give you the Airspace brief.
 
-The Bitbucket merge check is configured with App 1's secret, so it is shown in the video rather than installed by link.
+6. **Optional, Bitbucket merge check (not needed to judge):** it is shown working in the demo video. It is a second Forge app configured with App 1's web-trigger URL and shared secret, so it can't be installed by link. Every configuration step is in [apps/bitbucket-check/README.md](https://github.com/airspace-team/airspace/blob/main/apps/bitbucket-check/README.md).
 
 ## Built with
 
-`forge` · `jira` · `bitbucket` · `atlassian-mcp` · `rovo` · `forge-sql` · `forge-kvs` · `ui-kit` · `react` · `node.js` · `javascript` · `git` · `claude-code` · `mcp`
+`forge` · `jira` · `bitbucket` · `atlassian-mcp` · `rovo` · `forge-sql` · `forge-kvs` · `ui-kit` · `react` · `node.js` · `javascript` · `git` · `claude-code` · `mcp` · `elevenlabs`
 
-The demo video's narration is AI-generated (an ElevenLabs voice); everything shown on screen is the real app.
+The demo video's narration is AI-generated: narration voice by ElevenLabs (elevenlabs.io), sound effects generated with ElevenLabs, no music. Everything shown on screen is the real app.
 
 ## Honest limits (we say these in the write-up on purpose)
 
@@ -185,6 +194,6 @@ The demo video's narration is AI-generated (an ElevenLabs voice); everything sho
 - [ ] Repository public, MIT license visible, README renders (P9.3).
 - [ ] Install link in README still installs the production app on a clean site.
 - [ ] Test count under "Accomplishments" re-checked on main (507 after #94).
-- [ ] Category **Apps for Software Teams** and bonus **Best app with Atlassian MCP** selected.
+- [ ] Category **Apps for Software Teams** and both bonuses selected: **Best app with Atlassian MCP** and **Best Agents**, each with its write-up.
 - [ ] Both team members added on Devpost.
 - [ ] Submitted by **18:00 UTC on 22 Dec** (hard deadline 20:00 UTC); screenshot of the confirmation saved (P9.4).
