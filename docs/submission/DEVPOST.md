@@ -8,7 +8,7 @@ Draft text for the Codegeist 2026 Devpost form, one section per form field. Copy
 | Category | **Apps for Software Teams** |
 | Bonus prize | **Best app with Atlassian MCP** |
 | Install link | The **Install Airspace** link in [README.md](../../README.md#try-it-in-2-minutes) (production app, distribution "Sharing with anyone", verified on a clean site) |
-| Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (Kokoro, open source)* |
+| Video | **TODO**: public YouTube link from P9.1, checked logged out. Mention in the description: *narration is AI-generated (Chatterbox, open source)* |
 | Repository | https://github.com/Umx554/airspace (MIT, public since 21 Dec, link checked logged out) |
 | Team | Umer Nazir (@Umx554), Muhammad Abdullah (@L0adn9) |
 
@@ -163,7 +163,7 @@ The Bitbucket merge check is configured with App 1's secret, so it is shown in t
 
 `forge` · `jira` · `bitbucket` · `atlassian-mcp` · `rovo` · `forge-sql` · `forge-kvs` · `ui-kit` · `react` · `node.js` · `javascript` · `git` · `claude-code` · `mcp`
 
-The demo video's narration is AI-generated with Kokoro (open source); everything shown on screen is the real app.
+The demo video's narration is AI-generated with Chatterbox (open source); everything shown on screen is the real app.
 
 ## Honest limits (we say these in the write-up on purpose)
 

@@ -36,14 +36,14 @@ Where the five judging criteria show up:
 
 ## Narration: a generated voice that sounds natural
 
-Nobody on the team narrates, so the voice is generated with Kokoro (`voiceover_kokoro.py`, voice `af_heart`; Chatterbox is the alternative): see [voiceover/README.md](voiceover/README.md). The narration is written to be spoken: short sentences, contractions, one idea each. To keep it from sounding synthetic:
+Nobody on the team narrates, so the voice is generated with Chatterbox: see [voiceover/README.md](voiceover/README.md). The narration is written to be spoken: short sentences, contractions, one idea each. To keep it from sounding synthetic:
 
-- **One built-in voice:** Kokoro's `af_heart` sounded the most natural of the voices we tried. With Chatterbox, the reference clip decides most of the quality: use only a voice we have the right to use (our own, or public domain).
+- **Male voice, from a good reference clip:** about 10 s of one male speaker talking normally (not reading) in a quiet room. The clip decides most of the quality. Use only a voice we have the right to use (our own, or public domain).
 - **Render one scene first and listen** before rendering all 13. Re-render a weak scene with another `--seed` instead of keeping it.
 - **Natural pauses are built in** (between sentences and scenes). Don't cut them out in the edit: wall-to-wall speech sounds machine-made.
 - **Light editing only:** the script levels to −14 LUFS. No extra noise reduction, pitch or "voice enhancer" effects.
 - **Lay the voice down first, then cut the screen recording to it,** using the real start times in `out/cues.txt`.
-- **Say it in Devpost:** the narration is AI-generated.
+- **Say it in Devpost:** the narration is AI-generated (Chatterbox watermarks its audio).
 
 ## Recording checklist
 
@@ -84,7 +84,7 @@ Nobody on the team narrates, so the voice is generated with Kokoro (`voiceover_k
 >
 > 0:00 The problem · 0:33 Jira demo · 1:29 Two agents, real git · 2:02 Claude Code over MCP · 2:24 Bitbucket merge check · 2:51 How it's built · 3:16 Privacy, tests and limits
 >
-> Narration is AI-generated (Kokoro, open source). Everything on screen is the real app.
+> Narration is AI-generated (Chatterbox, open source). Everything on screen is the real app.
 
 ## Open questions for the team
 
