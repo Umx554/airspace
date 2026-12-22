@@ -90,6 +90,43 @@
   .cats { margin-top: 60px; display: flex; gap: 20px; }
   .cat { font-size: 30px; padding: 14px 24px; border-radius: 999px; border: 2px solid var(--line); color: var(--muted); }
 
+  /* Motion layer: only with ?anim (render-anim.mjs renders it to MP4). Without ?anim the deck and
+     the PNG export are unchanged. */
+  /* Inter first: on Linux, BlinkMacSystemFont resolves to the default sans (Liberation), not SF. */
+  body.anim { font-family: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .anim #stage { overflow: hidden; }
+  .anim .card { letter-spacing: -.011em; }            /* Inter runs wider than SF Pro */
+  .anim .chip { font-size: 21px; }
+  #bg { display: none; }
+  .anim #bg { display: block; position: absolute; inset: -80px; pointer-events: none; }
+  .anim #bg .grid { position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(147,161,189,.16) 1.3px, transparent 1.8px); background-size: 46px 46px;
+    -webkit-mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%);
+            mask-image: radial-gradient(ellipse 70% 70% at 50% 50%, #000 20%, transparent 85%); }
+  .anim #bg .glow { position: absolute; border-radius: 50%; }
+  .anim #bg .g1 { width: 1300px; height: 1300px; left: 980px; top: -380px; background: radial-gradient(circle, rgba(76,154,255,.12) 0%, rgba(76,154,255,.085) 18%, rgba(76,154,255,.045) 36%, rgba(76,154,255,.016) 52%, rgba(76,154,255,.004) 62%, rgba(76,154,255,0) 70%); }
+  .anim #bg .g2 { width: 1100px; height: 1100px; left: -420px; top: 420px; background: radial-gradient(circle, rgba(179,140,255,.065) 0%, rgba(179,140,255,.045) 18%, rgba(179,140,255,.024) 36%, rgba(179,140,255,.008) 52%, rgba(179,140,255,.002) 62%, rgba(179,140,255,0) 70%); }
+  .anim .radarbox { position: absolute; right: 140px; top: 50%; width: 560px; height: 560px; margin-top: -280px; }
+  .anim .radarbox .radar { position: absolute; inset: 0; right: auto; top: 0; transform: none; }
+  .anim .sweep { position: absolute; inset: 22.4px; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(76,154,255,0) 0deg, rgba(76,154,255,0) 270deg, rgba(76,154,255,.07) 318deg, rgba(76,154,255,.38) 359.6deg, rgba(76,154,255,0) 360deg); }
+  .anim .sweep::after { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 50%; margin-left: -1px;
+    background: linear-gradient(to top, rgba(143,193,255,.05), rgba(170,210,255,.85)); }
+  .anim .stat { font-variant-numeric: tabular-nums; }
+  .anim .statbar { position: relative; width: 1400px; height: 12px; border-radius: 6px; background: #18233a; margin-top: 34px; overflow: hidden; }
+  .anim .statbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 27.7%; border-radius: 6px; background: linear-gradient(90deg, #c94040, var(--high)); }
+  .anim .problems { position: relative; }
+  .anim .problems li { opacity: 1; transition: none; }
+  .anim .marker { position: absolute; left: -44px; top: 0; width: 6px; height: 108px; border-radius: 3px; background: var(--accent); }
+  .anim .lockseal { position: absolute; left: 50%; top: 24px; width: 84px; height: 84px; margin-left: -42px; border-radius: 50%;
+    background: var(--bg); border: 2px solid var(--ok); display: grid; place-items: center; z-index: 2; }
+  .anim .lockseal .ping { position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--ok); }
+  .anim .split { position: relative; }
+  .anim .metachips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .anim .metachips .chip { white-space: nowrap; font-size: 20px; }
+  .anim .metachips .chip { border-color: rgba(54,201,142,.55); color: #9fe9c8; background: rgba(54,201,142,.07); }
+  .anim .uline { display: block; height: 3px; border-radius: 2px; background: var(--accent); margin-top: 8px; transform-origin: left; }
+
   #hint { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); font: 13px system-ui; color: #667; }
   .export #hint { display: none; }
 </style>
@@ -258,6 +295,9 @@
   let i = Math.max(0, Math.min(cards.length - 1, (parseInt(params.get('card'), 10) || 1) - 1));
   let step = parseInt(params.get('step'), 10) || 0;
   if (params.has('export')) document.body.classList.add('export');
+  const ANIM = params.has('anim');
+  // In ?anim mode every card plays its intro on load, so moving between cards reloads the page.
+  function reopen() { params.set('card', i + 1); params.set('step', step); location.search = params; }
 
   function fit() {
     const s = Math.min(innerWidth / 1920, innerHeight / 1080);
@@ -270,13 +310,15 @@
   }
   function next() {
     const steps = parseInt(cards[i].dataset.steps || '0', 10);
-    if (step < steps) step++;
+    if (!ANIM && step < steps) step++;
     else if (i < cards.length - 1) { i++; step = 0; }
+    if (ANIM) return reopen();
     show();
   }
   function prev() {
-    if (step > 0) step--;
-    else if (i > 0) { i--; step = parseInt(cards[i].dataset.steps || '0', 10); }
+    if (!ANIM && step > 0) step--;
+    else if (i > 0) { i--; step = ANIM ? 0 : parseInt(cards[i].dataset.steps || '0', 10); }
+    if (ANIM) return reopen();
     show();
   }
   addEventListener('keydown', (e) => {
@@ -287,6 +329,282 @@
   addEventListener('click', next);
   addEventListener('resize', fit);
   fit(); show();
+
+  // ---- Motion (?anim) --------------------------------------------------------------------------
+  // Every movement is a Web Animation on one timeline, so render-anim.mjs can pause them all and
+  // seek to any frame (window.__seek). ?len=S is the card's length in seconds: the intro finishes
+  // by ~3.5 s and a slow ambient drift fills the rest. On the problem card, ?reveal=0.5,1.3,2.1,2.9
+  // sets when each line appears (seconds), to land on the narration.
+  if (ANIM) {
+    document.body.classList.add('anim', 'export');
+    const LEN = Math.max(1, parseFloat(params.get('len')) || 10) * 1000;
+    const EASE = 'cubic-bezier(.2,.8,.2,1)';
+    const DRIFT = 'cubic-bezier(.33,0,.67,1)';
+    const NS = 'http://www.w3.org/2000/svg';
+    const card = cards[i];
+    const name = card.dataset.name;
+    const $ = (s, r = card) => r.querySelector(s);
+    const $$ = (s, r = card) => [...r.querySelectorAll(s)];
+    const ms = (s) => Math.round(s * 1000);
+    const ticks = [];
+    const el = (tag, cls, parent, before) => {
+      const e = document.createElement(tag); if (cls) e.className = cls;
+      if (parent) parent.insertBefore(e, before || null); return e;
+    };
+    const svg = (tag, attrs, parent, before) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (parent) parent.insertBefore(e, before || null); return e;
+    };
+
+    // Fade, rise and sharpen into place. Leaves no transform behind when it ends.
+    function rise(e, at, o = {}) {
+      if (!e) return;
+      const y = o.y ?? 24, x = o.x ?? 0, blur = o.blur ?? 8, s = o.scale ?? 1;
+      const from = { opacity: 0, transform: `translate(${x}px, ${y}px) scale(${s})` };
+      const to = { opacity: 1, transform: 'translate(0px, 0px) scale(1)' };
+      if (blur) { from.filter = `blur(${blur}px)`; to.filter = 'blur(0px)'; }
+      return e.animate([from, to], { duration: o.dur ?? 900, delay: ms(at), easing: EASE, fill: 'both' });
+    }
+    // Letter-spacing settle: the word arrives wide and soft and tightens into the wordmark.
+    function settle(e, at, dur = 1500) {
+      const ls = getComputedStyle(e).letterSpacing;
+      return e.animate([
+        { opacity: 0, letterSpacing: '.09em', filter: 'blur(16px)' },
+        { opacity: 1, letterSpacing: ls, filter: 'blur(0px)' },
+      ], { duration: dur, delay: ms(at), easing: EASE, fill: 'both' });
+    }
+    function draw(path, len, at, dur = 700) {
+      path.style.strokeDasharray = `${len} ${len}`;
+      return path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
+        { duration: dur, delay: ms(at), easing: EASE, fill: 'both' });
+    }
+    // Wrap each <br>-separated line of an element so the lines can enter one by one.
+    function lines(e) {
+      e.innerHTML = e.innerHTML.split(/<br\s*\/?>/i).map((h) => `<span style="display:inline-block">${h}</span>`).join('<br>');
+      return $$(':scope > span', e);
+    }
+
+    // Shared background: a dot grid and two soft glows, drifting against the content (parallax).
+    const stage = document.getElementById('stage');
+    const bg = el('div', '', stage, stage.firstChild); bg.id = 'bg';
+    bg.innerHTML = '<div class="grid"></div><div class="glow g1"></div><div class="glow g2"></div>';
+    bg.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1200, easing: 'ease-out', fill: 'both' });
+    bg.animate([{ transform: 'translate(0px, 0px)' }, { transform: 'translate(-40px, -22px)' }], { duration: LEN, easing: DRIFT, fill: 'both' });
+    $('.g1', bg).animate([{ transform: 'translate(0px, 0px) scale(1)' }, { transform: 'translate(-140px, 70px) scale(1.12)' }], { duration: LEN, easing: DRIFT, fill: 'both' });
+    $('.g2', bg).animate([{ transform: 'translate(0px, 0px)' }, { transform: 'translate(110px, -60px)' }], { duration: LEN, easing: DRIFT, fill: 'both' });
+    // The whole card pushes in slowly: 1.00 → 1.03 over its length.
+    card.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.03)' }], { duration: LEN, easing: DRIFT, fill: 'both' });
+
+    // Radar: rings draw in, a sweep turns, each blip lights up as the sweep passes it.
+    function radar(r, t0) {
+      const box = el('div', 'radarbox', r.parentNode, r); box.appendChild(r);
+      const sweep = el('div', 'sweep', box, r);
+      const P = 4200;
+      $('path', r).style.opacity = 0;                            // the static sweep wedge
+      const rings = $$('circle[fill="none"]', r), blips = $$('circle:not([fill="none"])', r);
+      rings.forEach((c, k) => {
+        c.setAttribute('transform', 'rotate(-90 100 100)');
+        draw(c, 2 * Math.PI * c.r.baseVal.value + 1, t0 + .12 * k, 1300);
+      });
+      $$('line', r).forEach((l, k) => draw(l, 185, t0 + .35 + .1 * k, 1000));
+      sweep.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, delay: ms(t0 + .2), fill: 'both' });
+      sweep.animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+        { duration: P, delay: ms(t0 + .2), iterations: Infinity, easing: 'linear' });
+      for (const b of blips) {
+        const cx = +b.getAttribute('cx'), cy = +b.getAttribute('cy');
+        let th = Math.atan2(cx - 100, 100 - cy) * 180 / Math.PI; if (th < 0) th += 360;
+        const hit = ms(t0 + .2) + th / 360 * P;
+        const ring = svg('circle', { cx, cy, r: b.getAttribute('r'), fill: 'none', stroke: b.getAttribute('fill'), 'stroke-width': 1.4 }, r, b);
+        for (const e of [b, ring]) { e.style.transformBox = 'fill-box'; e.style.transformOrigin = 'center'; e.style.opacity = 0; }
+        b.animate([
+          { opacity: 1, transform: 'scale(1.5)', easing: EASE },
+          { opacity: 1, transform: 'scale(1)', offset: .14 },
+          { opacity: .42, transform: 'scale(1)' },
+        ], { duration: P, delay: hit, iterations: Infinity });
+        ring.animate([
+          { opacity: .85, transform: 'scale(1)', easing: 'cubic-bezier(.1,.6,.3,1)' },
+          { opacity: 0, transform: 'scale(3.6)', offset: .42 },
+          { opacity: 0, transform: 'scale(3.6)' },
+        ], { duration: P, delay: hit, iterations: Infinity });
+      }
+      // Parallax: the radar drifts a little against the text.
+      box.animate([{ transform: 'translateX(0px)' }, { transform: 'translateX(-18px)' }], { duration: LEN, easing: DRIFT, fill: 'both', composite: 'add' });
+      return box;
+    }
+
+    const build = {
+      '01-title'() {
+        radar($('.radar'), .1);
+        rise($('.kicker'), .25, { y: 14, blur: 6, dur: 800 });
+        settle($('h1'), .45);
+        const [l1, l2] = lines($('.lead'));
+        rise(l1, 1.35, { y: 18 }); rise(l2, 1.85, { y: 18 });
+        rise($('.src'), 2.5, { y: 10, blur: 0, dur: 800 });
+      },
+      '02-stat'() {
+        const stat = $('.stat');
+        const bar = el('div', 'statbar', card, stat.nextSibling), fill = el('i', '', bar);
+        rise(stat, .1, { y: 20, blur: 10, dur: 800 });
+        rise(bar, .2, { y: 0, blur: 0, dur: 600 });
+        fill.animate([{ width: '0%' }, { width: '27.7%' }], { duration: 1900, delay: 300, easing: EASE, fill: 'both' });
+        stat.animate([
+          { textShadow: '0 0 0 rgba(255,92,92,0)' },
+          { textShadow: '0 0 46px rgba(255,92,92,.55)', offset: .3 },
+          { textShadow: '0 0 28px rgba(255,92,92,.22)' },
+        ], { duration: 1600, delay: 2050, easing: 'ease-out', fill: 'both' });
+        // The number counts up with the bar: it is read from the bar's width, so both share one easing.
+        ticks.push(() => {
+          const v = fill.getBoundingClientRect().width / bar.getBoundingClientRect().width * 100;
+          stat.textContent = `${(Math.round(v * 10) / 10).toFixed(1)}%`;
+        });
+        rise($('.stat-text'), 1.25, { y: 20 });
+        rise($('.lead'), 2.0, { y: 18 });
+        rise($('.src'), 2.6, { y: 10, blur: 0, dur: 800 });
+        rise($('.brand'), 2.7, { y: 10, blur: 0, dur: 800 });
+      },
+      '03-problem'() {
+        const at = (params.get('reveal') || '0.55,1.35,2.15,2.95').split(',').map(Number);
+        const items = $$('.problems li');
+        rise($('.kicker'), .15, { y: 14, blur: 6, dur: 800 });
+        items.forEach((li, k) => {
+          const t = at[k] ?? at[at.length - 1] + .8 * (k - at.length + 1);
+          rise(li, t, { y: 22, blur: 12, dur: 900 });
+          rise($('span', li), t + .22, { x: -14, y: 0, blur: 4, dur: 800 });
+        });
+        // An accent marker that slides down to the line being revealed.
+        const ul = $('.problems'), mk = el('div', 'marker', ul);
+        const tops = items.map((li) => li.offsetTop + (li.offsetHeight - 108) / 2);
+        const times = items.map((_, k) => at[k] ?? at[at.length - 1] + .8 * (k - at.length + 1));
+        const end = times[times.length - 1] + 1;
+        const frames = [{ offset: 0, transform: `translateY(${tops[0]}px)`, opacity: 0 }];
+        times.forEach((t, k) => {
+          const o = t / end;
+          if (k === 0) frames.push({ offset: o, transform: `translateY(${tops[0]}px)`, opacity: 0, easing: EASE });
+          else frames.push({ offset: o, transform: `translateY(${tops[k - 1]}px)`, opacity: 1, easing: EASE });
+          frames.push({ offset: Math.min(1, o + .6 / end), transform: `translateY(${tops[k]}px)`, opacity: 1 });
+        });
+        frames.push({ offset: 1, transform: `translateY(${tops[tops.length - 1]}px)`, opacity: .35 });
+        frames.forEach((f, k) => { if (k) f.offset = Math.max(f.offset, frames[k - 1].offset); });
+        mk.animate(frames, { duration: ms(end), fill: 'both' });
+        rise($('.brand'), 3.2, { y: 10, blur: 0, dur: 800 });
+      },
+      '04-recap'() {
+        const [h1, h2] = lines($('h2'));
+        rise(h1, .2, { y: 20, blur: 10 }); rise(h2, .55, { y: 20, blur: 10 });
+        const steps = $$('.step'), arrows = $$('.arrow');
+        steps.forEach((s, k) => rise(s, .95 + .32 * k, { y: 34, blur: 0, scale: .97, dur: 850 }));
+        arrows.forEach((a, k) => rise(a, 1.15 + .32 * k, { x: -16, y: 0, blur: 0, dur: 700 }));
+        rise($('.note'), 2.55, { y: 16 });
+        // Ambient: a soft highlight travels along the four steps.
+        steps.forEach((s, k) => s.animate([
+          { offset: 0, borderColor: '#24314d', boxShadow: '0 0 0 rgba(76,154,255,0)' },
+          { offset: k * .22, borderColor: '#24314d', boxShadow: '0 0 0 rgba(76,154,255,0)', easing: 'ease-out' },
+          { offset: k * .22 + .07, borderColor: '#4c9aff', boxShadow: '0 0 38px rgba(76,154,255,.22)', easing: 'ease-in-out' },
+          { offset: k * .22 + .24, borderColor: '#24314d', boxShadow: '0 0 0 rgba(76,154,255,0)' },
+          { offset: 1, borderColor: '#24314d', boxShadow: '0 0 0 rgba(76,154,255,0)' },
+        ], { duration: 5200, delay: 3300, iterations: Infinity }));
+      },
+      '05-architecture'() {
+        rise($('.kicker'), .1, { y: 14, blur: 6, dur: 800 });
+        rise($('h2'), .25, { y: 18, blur: 10 });
+        const [dev, app1, jira, app2] = $$('.box'), wires = $$('.wire');
+        const lns = $$('svg.lines line'), sv = $('svg.lines');
+        const box = (b, t) => {
+          rise(b, t, { y: 18, blur: 0, scale: .97, dur: 850 });
+          $$('h3', b).forEach((h) => rise(h, t + .15, { y: 8, blur: 0, dur: 600 }));
+          $$('.chip', b).forEach((c, k) => rise(c, t + .3 + .035 * k, { y: 8, blur: 0, scale: .96, dur: 550 }));
+        };
+        // Lines draw from their start, then the arrowhead appears; afterwards packets of metadata flow.
+        const line = (l, t, wire) => {
+          const x1 = +l.getAttribute('x1'), y1 = +l.getAttribute('y1'), x2 = +l.getAttribute('x2'), y2 = +l.getAttribute('y2');
+          const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+          l.removeAttribute('marker-end');
+          draw(l, len, t, 650);
+          const g = svg('g', { transform: `translate(${x2} ${y2}) rotate(${ang})` }, sv);
+          const head = svg('path', { d: 'M-24.3 -13.5 L2.7 0 L-24.3 13.5 z', fill: '#4c9aff' }, g);
+          head.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, delay: ms(t + .5), fill: 'both' });
+          if (wire) rise(wire, t + .1, { y: 8, blur: 0, dur: 600 });
+          for (let k = 0; k < 2; k++) {
+            const p = svg('circle', { cx: 0, cy: 0, r: 5, fill: '#9cc8ff' }, sv, lns[0]);
+            const halo = svg('circle', { cx: 0, cy: 0, r: 12, fill: 'rgba(76,154,255,.25)' }, sv, lns[0]);
+            for (const e of [p, halo]) {
+              e.style.opacity = 0;
+              e.animate([
+                { offset: 0, transform: `translate(${x1}px, ${y1}px)`, opacity: 0 },
+                { offset: .15, opacity: 1 },
+                { offset: .8, opacity: 1 },
+                { offset: 1, transform: `translate(${x2 - (x2 - x1) / len * 20}px, ${y2 - (y2 - y1) / len * 20}px)`, opacity: 0 },
+              ], { duration: 1700, delay: ms(3.3 + t * .25) + k * 850, iterations: Infinity, easing: 'cubic-bezier(.45,0,.55,1)' });
+            }
+          }
+        };
+        box(dev, .55);
+        line(lns[0], 1.0, wires[0]); line(lns[1], 1.12, wires[1]);
+        box(app1, 1.3);
+        line(lns[2], 1.85); box(jira, 2.1);
+        box(app2, 2.35); line(lns[3], 2.7);
+      },
+      '06-privacy'() {
+        rise($('.kicker'), .1, { y: 14, blur: 6, dur: 800 });
+        rise($('h2'), .25, { y: 18, blur: 10 });
+        const [stay, go] = $$('.pane');
+        const split = $('.split');
+        const codeLines = (pre) => {
+          pre.innerHTML = pre.innerHTML.split('\n').map((h) => `<span style="display:block">${h || ' '}</span>`).join('');
+          return $$(':scope > span', pre);
+        };
+        rise(stay, .65, { x: -30, y: 0, blur: 0, dur: 900 });
+        codeLines($('pre', stay)).forEach((s, k) => rise(s, .9 + .08 * k, { x: -10, y: 0, blur: 3, dur: 600 }));
+        // The seal between the panes: the lock arrives open, then the shackle snaps shut.
+        const seal = el('div', 'lockseal', split);
+        seal.innerHTML = '<svg width="40" height="46" viewBox="0 0 40 46" fill="none">' +
+          '<path class="shackle" d="M10 21 V14 a10 10 0 0 1 20 0 V21" stroke="#36c98e" stroke-width="4" stroke-linecap="round"/>' +
+          '<rect x="4" y="20" width="32" height="24" rx="6" fill="#36c98e"/>' +
+          '<circle cx="20" cy="31" r="3.4" fill="#0b1220"/><rect x="18.4" y="32" width="3.2" height="6" rx="1.6" fill="#0b1220"/></svg>' +
+          '<div class="ping"></div>';
+        seal.style.left = `${stay.offsetLeft + stay.offsetWidth + (go.offsetLeft - stay.offsetLeft - stay.offsetWidth) / 2}px`;
+        rise(seal, 1.45, { y: 0, blur: 0, scale: .6, dur: 700 });
+        $('.shackle', seal).animate([{ transform: 'translateY(-7px)' }, { transform: 'translateY(0px)' }], { duration: 260, delay: 2050, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'both' });
+        seal.animate([{ boxShadow: '0 0 0 rgba(54,201,142,0)' }, { boxShadow: '0 0 34px rgba(54,201,142,.45)', offset: .25 }, { boxShadow: '0 0 18px rgba(54,201,142,.18)' }], { duration: 1500, delay: 2300, fill: 'both' });
+        $('.ping', seal).animate([{ opacity: .9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.9)' }], { duration: 900, delay: 2300, easing: 'cubic-bezier(.1,.6,.3,1)', fill: 'both' });
+        rise(go, 1.75, { x: 30, y: 0, blur: 0, dur: 900 });
+        codeLines($('pre', go)).forEach((s, k) => rise(s, 2.0 + .07 * k, { x: -10, y: 0, blur: 3, dur: 600 }));
+        const chips = el('div', 'metachips', go, $('.fine', go));
+        ['paths', 'line ranges', 'context fingerprint', 'salted id hashes'].forEach((t, k) => {
+          const c = el('span', 'chip', chips); c.textContent = t;
+          rise(c, 2.65 + .09 * k, { y: 8, blur: 0, scale: .94, dur: 600 });
+        });
+        $('.fine', go).textContent = 'Hash values here are illustrative.';   // the chips say the rest
+        rise($('.fine', go), 3.0, { y: 8, blur: 0, dur: 700 });
+        rise($('.note'), 3.2, { y: 14 });
+      },
+      '07-end'() {
+        const box = radar($('.radar'), .15);
+        box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1200, easing: 'ease-out', fill: 'both' });
+        box.animate([{ transform: 'scale(.9)' }, { transform: 'scale(1)' }], { duration: 1600, easing: EASE, fill: 'both', composite: 'add' });
+        settle($('h1'), .3);
+        rise($('.lead'), .95, { y: 18 });
+        const [t1, t2] = $$('.try > div');
+        rise(t1, 1.35, { y: 16 }); rise(t2, 1.6, { y: 16 });
+        const code = $('code', t2), u = el('span', 'uline', t2);
+        u.style.width = `${code.offsetWidth}px`;
+        u.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 900, delay: 2000, easing: EASE, fill: 'both' });
+        $$('.cat').forEach((c, k) => rise(c, 2.25 + .15 * k, { y: 12, blur: 0, scale: .96, dur: 700 }));
+      },
+    };
+
+    window.__ready = document.fonts.ready.then(() => {
+      (build[name] || (() => {}))();
+      (function loop() { ticks.forEach((f) => f()); requestAnimationFrame(loop); })();
+      return true;
+    });
+    // Pause every animation at the same time (in ms) and update the JS-driven parts.
+    window.__seek = (t) => {
+      for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; }
+      ticks.forEach((f) => f());
+    };
+  }
 </script>
 </body>
 </html>
