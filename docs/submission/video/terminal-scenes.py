@@ -151,7 +151,7 @@ def scene12() -> tuple[dict, float]:
         {"at": 0.0, "type": "banner", "kicker": "Tested", "text": "507 automated tests; every phase checked live"},
         cmd(0.0, "npm test", end=max(0.5, tests - 0.4), **S),
         out(tests - 0.1, ["✓ every input the skill names for a tool exists in the App 1 manifest"], style="ok"),
-        out(tests + 0.2, ["ℹ\ufe0e tests 507", "ℹ\ufe0e suites 15", "ℹ\ufe0e pass 507", "ℹ\ufe0e fail 0"], gap=0.12),
+        out(tests + 0.2, ["i tests 507", "i suites 15", "i pass 507", "i fail 0"], gap=0.12),
         cmd(tests + 1.2, "npm run test:engine:coverage", end=tests + 2.6, **S),
         out(tests + 2.9, ["file       | line % | branch % | funcs %", "all files  |  99.77 |    95.36 |   99.44"], gap=0.15),
         {"at": honest - 1.3, "type": "clear"},
