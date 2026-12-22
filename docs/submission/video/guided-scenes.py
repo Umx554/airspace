@@ -57,28 +57,28 @@ def main() -> None:
     r4, r5, r6 = R["shot-04-decision-open"], R["shot-05-decision-note-before-submit"], R["shot-06-decision-decided"]
     r8, r9b = R["shot-08-merge-plan-after"], R["shot-09b-decision-issue-AIR-28-links-and-panel"]
     r10, r11 = R["shot-10-bitbucket-check-failed"], R["shot-11-bitbucket-check-passed"]
-    CLERK = "shot-12-clerk.png"  # the Airspace Clerk answering in Rovo Chat; optional
-    clerk = (GUIDED / CLERK).exists()
-    r12 = R.get("shot-12-clerk", {})
+    CLERK, CLERK_END = "shot-12-clerk.png", "shot-12b-clerk-answer-end.png"  # the Airspace Clerk in Rovo Chat; optional
+    clerk = (GUIDED / CLERK).exists() and (GUIDED / CLERK_END).exists()
+    r12, r12b = R.get("shot-12-clerk", {}), R.get("shot-12b-clerk-answer-end", {})
 
-    def rect12(*names: str) -> list:
-        """The first rect in shot-12 whose key contains one of names, else the whole page."""
-        for name in names:
-            for key, v in r12.items():
-                if name in key and isinstance(v, list) and len(v) == 4:
-                    return v
-        return [0, 0, 1920, 1080]
+    def clerk_shots() -> list:
+        if not clerk:
+            return []
+        meta = {"title": "Rovo Chat", "sub": "Airspace Clerk, a Rovo agent", "url": "your-site.atlassian.net · Rovo Chat"}
+        return [(CLERK, at(8, "Rovo") - 0.3, meta), (CLERK_END, at(8, "decisions") - 0.3)]
 
     def clerk_steps() -> list:
         if not clerk:
             return []
-        q, a = rect12("question", "prompt", "user"), rect12("answer", "response", "reply")
-        return [dict(at=at(8, "Rovo") - 0.1, focus=q, zoom=1.4, color="accent",
-                     label="A Rovo agent: the Airspace Clerk", sub="Ask in plain words, in Rovo Chat"),
-                dict(at=at(8, "answers"), focus=a, zoom=1.3, color="accent",
-                     label="Answers from live Airspace data", sub="Who is on which lines, and what is waiting on a decision"),
-                dict(at=at(8, "only"), focus=a, zoom=1.3, color="ok",
+        return [dict(at=at(8, "Rovo") - 0.1, focus=union(r12["agent_header"], r12["question"]), zoom=1.5, color="accent",
+                     label="Ask the Airspace Clerk, a Rovo agent", sub="In plain words, in Rovo Chat"),
+                dict(at=at(8, "answers"), focus=union(r12["alice_item"], r12["bob_item"]), zoom=1.35, color="accent",
+                     label="Answers from live Airspace data", sub="Who is on which lines of retry.js, and why"),
+                dict(at=at(8, "decisions"), focus=r12b["open_decision_line"], zoom=1.5, color="high", pill="OPEN",
+                     label="…and which decision is still open"),
+                dict(at=at(8, "only"), focus=r12b["chat_panel"], zoom=1.15, color="ok",
                      label="Read-only: it never picks an option", sub="Only the owner decides, in Jira")]
+
     o3 = r3["rows"]
     rows3 = {k.split()[0] + ("2" if k.endswith("vs carol") and "retry" in k else ""): v for k, v in o3.items()}
     b5 = r5["buttons"]
@@ -131,8 +131,7 @@ def main() -> None:
                 ]),
         8: dict(title="Bitbucket", sub="pull request", url="bitbucket.org · pull request",
                 shots=[("shot-10-bitbucket-check-failed.png", 0), ("shot-11-bitbucket-check-passed.png", at(8, "passes") - 0.2)]
-                + ([(CLERK, at(8, "Rovo") - 0.3, {"title": "Rovo Chat", "sub": "Airspace Clerk",
-                                                  "url": "your-site.atlassian.net · Rovo Chat"})] if clerk else []),
+                + clerk_shots(),
                 steps=[
                     dict(at=0.15, focus=r10["checks_heading_0_of_2"], zoom=1.6,
                          label="Our second Forge app: the Airspace merge check", color="accent"),
