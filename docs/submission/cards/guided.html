@@ -87,13 +87,13 @@
     <p class="lead">Four people and agents, each on their own branch, none able to see the others.</p>
     <div class="grid">
       <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Claude Code</div><div class="n">alice-claude</div>
-        <div class="i">“Add retry jitter”</div><div class="f">src/http/retry.js · lines 18–24</div></div>
+        <div class="i">“Add random jitter to the retry delay”</div><div class="f">src/http/retry.js · lines 18–24<br>src/http/client.js</div></div>
       <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Codex</div><div class="n">bob-codex</div>
-        <div class="i">“Cap backoff at 5 s”</div><div class="f">src/http/retry.js · lines 22–23<br>config/defaults.js</div></div>
+        <div class="i">“Cap exponential backoff at 30 s, make it configurable”</div><div class="f">src/http/retry.js · lines 22–23<br>config/defaults.js</div></div>
       <div class="who" style="--c: var(--ok)"><div class="k">Human developer</div><div class="n">carol</div>
-        <div class="i">“Timeout default”</div><div class="f">src/http/client.js</div></div>
+        <div class="i">“Raise the default timeout from 5 s to 10 s”</div><div class="f">src/http/client.js</div></div>
       <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Cursor</div><div class="n">dave-cursor</div>
-        <div class="i">“Dark theme”</div><div class="f">src/ui/theme.css</div></div>
+        <div class="i">“Dark theme for the settings screen”</div><div class="f">src/ui/theme.css<br>docs/README.md</div></div>
     </div>
   </div></div>
 </div>
