@@ -81,11 +81,18 @@ Nobody on the team narrates, so the voice is generated with Chatterbox: see [voi
 > Built on Atlassian Forge: a Jira app (project page, issue panel, admin page, five tools on Atlassian's MCP server) and a Bitbucket merge check. Source code never leaves your machine: only paths, line ranges and hashes.
 >
 > Try it in 2 minutes: the install link and the judges' guide are in the README.
-> Code (MIT): https://github.com/Umx554/airspace
+> Code (MIT): https://github.com/airspace-team/airspace
 >
 > Atlassian Codegeist 2026 · Apps for Software Teams · Best app with Atlassian MCP
 >
-> 0:00 The problem · 0:35 Jira demo · 1:35 Two agents · 2:10 Claude Code over MCP · 2:35 Bitbucket merge check · 3:05 How it's built
+> 0:00 The problem · 0:30 Jira demo · 1:20 Two agents · 1:47 Claude Code over MCP · 2:08 Bitbucket merge check · 2:32 How it's built
+>
+> Sources:
+> [1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," arXiv:2604.03551, 2026. https://arxiv.org/abs/2604.03551 (27.67% of 107K+ agent pull requests had textual merge conflicts, by merge simulation; the "more than one in four" in the video.)
+> [2] A. Khatua, H. Zhu, P. Tran et al., "CooperBench: Why Coding Agents Cannot be Your Teammates Yet," arXiv:2601.13295, 2026. https://arxiv.org/abs/2601.13295
+> [3] D. Sarkar, "Before the Pull Request: Mining Multi-Agent Coordination," arXiv:2606.19616, 2026. https://arxiv.org/abs/2606.19616
+>
+> Narration voice: ElevenLabs (elevenlabs.io). Sound effects generated with ElevenLabs. No music.
 
 ## Open questions for the team
 
