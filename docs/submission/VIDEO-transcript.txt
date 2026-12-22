@@ -12,7 +12,7 @@ Now let's do it for real. Two agents, two clones, real git. Each sync sends only
 
 Any agent can join through Atlassian's MCP server. No CLI, no token. Here, Claude Code declares its task, checks the file, and gets a briefing: someone's on these lines, and a decision is open. Then it asks: can I open the pull request? Blocked… because the owner decides, not the agent.
 
-At merge time, our second Forge app guards the door in Bitbucket. The check fails while the decision is open… and passes once it's decided and the order is right. Hard-blocking the merge button needs Bitbucket Premium. On other plans, it's a strong recommendation.
+At merge time, our second Forge app guards the door in Bitbucket. The check fails while the decision is open… and passes once it's decided and the order is right. Hard-blocking the merge button needs Bitbucket Premium. On other plans, it's a strong recommendation. And in Rovo Chat, the Airspace Clerk answers who's working where, and which decisions are open. It only reads… it never decides.
 
 So the conflict became a decision: early, made by the right person, and the merge followed it. No locked files. Nobody blocked from working.
 
