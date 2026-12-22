@@ -3,3 +3,4 @@ out/
 *.mp3
 *.m4a
 *.flac
+__pycache__/
