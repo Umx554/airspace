@@ -18,23 +18,23 @@ window.SCENE = {
   {
    "at": 1.62,
    "focus": [
-    528,
-    470,
-    864,
-    141
+    74,
+    418,
+    1772,
+    158
    ],
-   "zoom": 1.5,
-   "label": "Freshly installed on a brand-new Jira site",
-   "sub": "No activity reported yet",
+   "zoom": 1.2,
+   "label": "Airspace, freshly installed on a brand-new Jira site",
+   "sub": "A live radar of who is changing which code, before anyone merges",
    "color": "accent"
   },
   {
    "at": 5.37,
    "focus": [
-    565,
-    579,
-    790,
-    32
+    848,
+    870,
+    226,
+    46
    ],
    "zoom": 1.7,
    "click": true,

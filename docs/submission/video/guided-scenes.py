@@ -66,9 +66,11 @@ def main() -> None:
         3: dict(title="Jira", sub="Airspace project page", url="a brand-new Jira site · Airspace",
                 shots=[("shot-01-empty.png", 0), ("shot-02-sessions.png", at(3, "loads") + 0.3)],
                 steps=[
-                    dict(at=at(3, "This"), focus=union(r1["empty_title"], r1["load_demo_button"]), zoom=1.5,
-                         label="Freshly installed on a brand-new Jira site", sub="No activity reported yet", color="accent"),
-                    dict(at=at(3, "One"), focus=r1["load_demo_button"], zoom=1.7, click=True,
+                    # shot-01's rects in rects.json were measured by eye at the wrong scale; these are from the PNG.
+                    dict(at=at(3, "This"), focus=[74, 418, 1772, 158], zoom=1.2,
+                         label="Airspace, freshly installed on a brand-new Jira site",
+                         sub="A live radar of who is changing which code, before anyone merges", color="accent"),
+                    dict(at=at(3, "One"), focus=[848, 870, 226, 46], zoom=1.7, click=True,
                          label="One click: Load demo scenario", color="accent"),
                     dict(at=at(3, "loads") + 0.3, panel="team", until=slot[3]),
                 ]),
