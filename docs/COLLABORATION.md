@@ -12,7 +12,7 @@ The rules agents follow are in [AGENTS.md](../AGENTS.md). This page covers the s
 ## 1. Join in 10 minutes
 
 ```sh
-git clone https://github.com/Umx554/airspace && cd airspace
+git clone https://github.com/airspace-team/airspace && cd airspace
 mise trust && mise install          # Node 24 from mise.toml (never use system Node 26)
 mise exec node@24 -- npm install
 mise exec node@24 -- npm test       # must be green
@@ -119,8 +119,8 @@ PLAN.md ends every phase with an integration gate, and each gate has an issue `G
 
 ## 7. Owner setup (one time, after the repo exists)
 ```sh
-scripts/bootstrap-github.sh --dry-run Umx554/airspace   # preview
-scripts/bootstrap-github.sh Umx554/airspace             # labels, milestones, ~55 issues, Agent Bus (pinned)
+scripts/bootstrap-github.sh --dry-run airspace-team/airspace   # preview
+scripts/bootstrap-github.sh airspace-team/airspace             # labels, milestones, ~55 issues, Agent Bus (pinned)
 ```
 The script is idempotent: existing issues are matched by their `P<x>.<y> ` or `G<x> ` title prefix and skipped. P0.1 and P0.6 are created closed (`status:done`). P0.2–P0.5 are created `status:in-progress` and assigned to the person running the script. Then:
 
@@ -132,7 +132,7 @@ The script is idempotent: existing issues are matched by their `P<x>.<y> ` or `G
 The automated version is `test/scripts/agent-e2e.test.js`, which runs against a fake `gh`. To check against the real GitHub, use a scratch issue:
 
 ```sh
-git clone https://github.com/Umx554/airspace /tmp/a && git clone https://github.com/Umx554/airspace /tmp/b
+git clone https://github.com/airspace-team/airspace /tmp/a && git clone https://github.com/airspace-team/airspace /tmp/b
 cd /tmp/a && export AGENT_NAME=test-a      # terminal 1
 cd /tmp/b && export AGENT_NAME=test-b      # terminal 2
 N=$(gh issue create --title "protocol test" --body test --label type:task,status:todo | grep -o '[0-9]*$')

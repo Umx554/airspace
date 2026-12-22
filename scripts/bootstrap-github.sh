@@ -30,7 +30,7 @@ if [ -z "$REPO" ]; then
   url="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
   REPO="$(printf '%s' "$url" | sed -nE 's#.*github\.com[:/]+([^/]+)/([^/]+)$#\1/\2#p' | sed 's/\.git$//')"
 fi
-REPO="${REPO:-Umx554/airspace}"
+REPO="${REPO:-airspace-team/airspace}"
 
 # Status of sub-phases already worked on before GitHub tracking existed.
 STATUS_OVERRIDES="P0.1=done,P0.6=done,P0.2=in-progress,P0.3=in-progress,P0.4=in-progress,P0.5=in-progress"
