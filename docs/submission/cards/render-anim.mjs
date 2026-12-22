@@ -12,6 +12,12 @@
 // A faint static grain dithers the soft background glows, which band in 8-bit video.
 // Options: --len S (default 8), --fps N (default 30), --crf N (default 16), --out DIR (default
 // anim/), --query "k=v&k2=v2" (extra page parameters). Run it under `nice` on a laptop.
+//
+//   node render-anim.mjs --page terminal.html --name scene-06 --len 27.2 --query "s=<json>" --out ../video/clips
+//
+// --page renders another page with the same contract (window.__ready, window.__seek(ms)), with
+// ?export&len=S and --query passed through, to <name>.mp4 (--name, or the first card/scene argument).
+//   node render-anim.mjs --page guided.html --len 11 --query "scene=4" scene-04
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +28,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CARDS = ['01-title', '02-stat', '03-problem', '04-recap', '05-architecture', '06-privacy', '07-end'];
 
 function args(argv) {
-  const o = { len: 8, fps: 30, crf: 16, out: join(HERE, 'anim'), query: '', cards: [] };
+  const o = { len: 8, fps: 30, crf: 16, out: join(HERE, 'anim'), query: '', cards: [], page: '', name: '' };
   for (let k = 0; k < argv.length; k++) {
     const a = argv[k];
     const val = () => { if (k + 1 >= argv.length) die(`${a} needs a value`); return argv[++k]; };
@@ -31,12 +37,19 @@ function args(argv) {
     else if (a === '--crf') o.crf = Number(val());
     else if (a === '--out') o.out = resolve(val());
     else if (a === '--query') o.query = val().replace(/^[?&]/, '');
+    else if (a === '--page') o.page = val();
+    else if (a === '--name') o.name = val();
     else if (a === '-h' || a === '--help') { console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\nimport')[0]); process.exit(0); }
     else if (a.startsWith('-')) die(`unknown option ${a}`);
     else o.cards.push(a.replace(/\.mp4$/, ''));
   }
   if (!(o.len > 0 && o.len <= 120)) die('--len must be between 0 and 120 seconds');
   if (!(o.fps >= 1 && o.fps <= 120)) die('--fps must be between 1 and 120');
+  if (o.page) {
+    if (!existsSync(resolve(HERE, o.page))) die(`no page ${o.page}`);
+    o.cards = [o.name || o.cards[0] || o.page.replace(/\.html$/, '')];  // output: <name>.mp4
+    return o;
+  }
   if (!o.cards.length) o.cards = CARDS;
   for (const c of o.cards) if (!CARDS.includes(c)) die(`unknown card ${c} (one of: ${CARDS.join(', ')})`);
   return o;
@@ -120,7 +133,9 @@ try {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
   for (const name of o.cards) {
     const n = CARDS.indexOf(name) + 1;
-    const url = `${pathToFileURL(join(HERE, 'index.html')).href}?export&anim&card=${n}&len=${o.len}${o.query ? `&${o.query}` : ''}`;
+    const url = o.page
+      ? `${pathToFileURL(resolve(HERE, o.page)).href}?export&len=${o.len}${o.query ? `&${o.query}` : ''}`
+      : `${pathToFileURL(join(HERE, 'index.html')).href}?export&anim&card=${n}&len=${o.len}${o.query ? `&${o.query}` : ''}`;
     const loaded = cdp.once('Page.loadEventFired');
     await cdp.send('Page.navigate', { url });
     await loaded;
