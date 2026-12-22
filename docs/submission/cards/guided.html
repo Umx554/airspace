@@ -40,8 +40,9 @@
   #shots img:first-child { position: relative; }
   #spot { position: absolute; border-radius: 12px; pointer-events: none; opacity: 0;
           box-shadow: 0 0 0 4000px rgba(6, 10, 20, .58); }
-  #spot::after { content: ""; position: absolute; inset: -3px; border-radius: 14px; border: 3px solid var(--c, #4c9aff);
-                 box-shadow: 0 0 24px var(--c, #4c9aff); }
+  #spot { color: #4c9aff; }
+  #spot::after { content: ""; position: absolute; inset: -3px; border-radius: 14px; border: 3px solid currentColor;
+                 box-shadow: 0 0 24px currentColor; }
   .ripple { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
             border: 3px solid #4c9aff; opacity: 0; }
   #labels { position: absolute; inset: 0; pointer-events: none; }
@@ -106,6 +107,7 @@
   const EASE = 'cubic-bezier(.2,.8,.2,1)';
   const $ = (s) => document.querySelector(s);
   const ms = (s) => Math.max(0, Math.min(LEN, s * 1000));
+  const HEX = { accent: '#4c9aff', high: '#ff5c5c', med: '#ffab3d', possible: '#b38cff', ok: '#36c98e' };
   const WIN = { x: 100, y: 96 + 34, w: 1720 };   // where the screenshot sits on the stage (below the bar)
 
   function load(src) { return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('no ' + src)); document.head.appendChild(s); }); }
@@ -170,11 +172,11 @@
       if (r && !st.panel && st.spot !== false) {
         const [x, y, w, h] = st.focus.map((v) => v * k);
         const pad = 10;
-        const geo = { left: `${x - pad}px`, top: `${y + 34 - pad}px`, width: `${w + 2 * pad}px`, height: `${h + 2 * pad}px` };
+        const geo = { left: `${x - pad}px`, top: `${y + 34 - pad}px`, width: `${w + 2 * pad}px`, height: `${h + 2 * pad}px`,
+                      color: HEX[st.color || 'accent'] };
         spotK.push([t, prevGeo ? { opacity: 1, ...prevGeo } : { opacity: 0, ...geo }]);
         spotK.push([t + move * .8, { opacity: 1, ...geo }, EASE]);
         prevGeo = geo;
-        spot.style.setProperty('--c', `var(--${st.color || 'accent'})`);
       } else {
         spotK.push([t, prevGeo ? { opacity: 1, ...prevGeo } : { opacity: 0 }]); spotK.push([t + 400, prevGeo ? { opacity: 0, ...prevGeo } : { opacity: 0 }, EASE]);
       }
