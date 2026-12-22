@@ -68,7 +68,7 @@ No CLI, no tokens, no repository needed.
 3. Click **Load demo scenario**. It loads four simulated sessions into a separate demo repo, `demo/airspace-demo`, and the real engine analyses them:
    - two agents on the same lines of `src/http/retry.js` (HIGH, with an open decision)
    - a human working nearby in `src/http/client.js` (MED)
-   - a shared identifier `MAX_BACKOFF` across files (POSSIBLE, a silent conflict)
+   - a shared identifier, `MAX_BACKOFF`, changed in different files (POSSIBLE, a silent conflict) (the page shows it as a shared name: identifiers leave the machine only as salted hashes)
    - one agent far away
 
    ![The Airspace tab in a Jira project, freshly installed, with the Load demo scenario button](docs/img/install-airspace-tab.jpg)
@@ -201,7 +201,7 @@ Decision issues in Jira contain the intents, branches, paths and line ranges, ne
 ## Tests
 
 - **507 tests** with `node --test`, all passing on Node 24. They cover the engine, CLI, Jira app, Bitbucket check, coordination scripts and the skill. CI runs them on every PR.
-- **Engine coverage: 99.77% of lines.** CI fails the build below 90%. Jira app coverage is 97.84% of lines, also enforced at 90% or more.
+- **Engine coverage: 99.77% of lines.** CI fails the build below 90%. Jira app coverage is 97.83% of lines, also enforced at 90% or more.
 - **Scenario tests:**
   - A real temporary git repo with overlapping branches through the whole decision lifecycle (Gate 1).
   - Two real clones with the real CLI hooks against a mock server (Gate 2).
@@ -225,6 +225,7 @@ mise exec node@24 -- npm run test:engine:coverage
 - **Silent conflict detection is a heuristic.** POSSIBLE means "these changes share a changed identifier", not proof of a bug. It needs identifier hashes, which the CLI sends. MCP reports carry them only if the agent supplies them.
 - **Overlapping lines are not always a semantic conflict.** Thresholds are tuned to keep noise low. A decision is pinned to the base-side region: if someone re-edits the same lines with different content, the decision does not go stale, but widening or moving the edit does.
 - **Hunks reported over MCP have no context fingerprints.** For MCP-only sessions, matching across different merge bases is weaker than with the CLI.
+- **A decided merge order holds only while the sessions are alive.** If every session on a branch goes idle past the session timeout (30 minutes by default, set on the admin page) before it merges, the merge check no longer knows the branch: it reports it as unknown activity, which is allowed by default (an admin can set unknown branches to block).
 - **Without the Bitbucket merge check, clearance is advisory.** With it, enforcement needs Bitbucket Premium. The check fails open by default.
 - **`rovo:mcp` is a Forge Preview feature.** A site admin must expose the tools in Connected apps before users authenticate.
 - **The CLI is not published to npm,** and it needs the app's web-trigger URL. That URL is not shown in the Jira UI yet. The demo scenario and MCP need neither.

@@ -53,7 +53,7 @@ Airspace data belongs to the site, not to one project. Every project's Airspace 
    - **Overlaps:**
      - **HIGH**: same lines in `retry.js`.
      - **MED**: within 10 lines in `client.js`, next to the human.
-     - **POSSIBLE**: a shared changed identifier (`MAX_BACKOFF`) across different files. This is the "silent conflict" git can't see.
+     - **POSSIBLE**: a shared changed identifier (`MAX_BACKOFF`) across different files. The page shows it as a shared name, because identifiers leave the machine only as salted hashes. This is the "silent conflict" git can't see.
      - dave is not listed: his changes overlap nobody.
    - **Merge plan:** the suggested order, and who is waiting for whom.
    - **Unknown activity:** a branch that was checked for merge without ever reporting to Airspace.
@@ -77,7 +77,7 @@ The demo's `DEMO-*` keys are not real issues, so on your own issues the panel sa
 
 ### 5. The admin page
 
-Go to **Jira settings (gear) → Apps** and select **Airspace settings** in the sidebar. It has two sections:
+Go to **Jira settings (gear) → Marketplace apps** and select **Airspace settings** in the sidebar. It has two sections:
 
 - **Client tokens**, for the optional CLI. Issue one with a label (and optionally a repo). The token is shown **once**, and only a hash is stored. You can revoke it.
 - **Settings**:

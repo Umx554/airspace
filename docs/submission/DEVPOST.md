@@ -94,7 +94,7 @@ We also coordinated our own work the Airspace way: every agent on the team claim
 - **Judges can try the real engine in one click.** "Load demo scenario" runs four simulated sessions through the same engine and never writes into the judge's Jira projects. We verified it on a brand-new free Jira site.
 - **Silent conflicts.** POSSIBLE overlaps flag two changes that git would merge cleanly but that share a changed identifier.
 - **Privacy we can prove.** Payload audits check every request the CLI, its hooks, the MCP report path and the Bitbucket check send, and they find no source lines.
-- **Quality.** 507 automated tests with `node --test`, engine line coverage of 99.77% and Jira app coverage of 97.84%, both enforced in CI at 90% or more.
+- **Quality.** 507 automated tests with `node --test`, engine line coverage of 99.77% and Jira app coverage of 97.83%, both enforced in CI at 90% or more.
 
 ## What we learned
 
@@ -164,7 +164,7 @@ The full guide is [docs/JUDGES.md](https://github.com/airspace-team/airspace/blo
 
 1. **Install** Airspace on a Jira Cloud site with the install link above (you need to be a Jira admin).
 2. Open any Jira project and select **Airspace** in the project's navigation (sidebar apps section or the tabs' "more" menu). The very first load on a new site can take up to about 30 seconds.
-3. Click **Load demo scenario**. Four simulated sessions appear: two agents on the same lines of `src/http/retry.js` (HIGH, with an open decision), a human nearby (MED), a shared identifier `MAX_BACKOFF` across files (POSSIBLE, a silent conflict) and one agent far away.
+3. Click **Load demo scenario**. Four simulated sessions appear: two agents on the same lines of `src/http/retry.js` (HIGH, with an open decision), a human nearby (MED), a shared identifier `MAX_BACKOFF` across files (POSSIBLE, a silent conflict; the page shows it as a shared name, because identifiers are hashed) and one agent far away.
 4. Under **Decisions**, read both intents and pick an option. The merge plan follows your choice. **Reset demo** clears everything. The demo never creates Jira issues or links.
 5. **Optional, MCP:** a site admin exposes the five `airspace-*` tools in Atlassian Administration → Apps → Sites → your site → Connected apps → Airspace → Tools, **before** anyone authenticates. Then:
    ```sh
