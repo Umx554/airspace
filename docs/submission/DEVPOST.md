@@ -94,7 +94,7 @@ We also coordinated our own work the Airspace way: every agent on the team claim
 - **Judges can try the real engine in one click.** "Load demo scenario" runs four simulated sessions through the same engine and never writes into the judge's Jira projects. We verified it on a brand-new free Jira site.
 - **Silent conflicts.** POSSIBLE overlaps flag two changes that git would merge cleanly but that share a changed identifier.
 - **Privacy we can prove.** Payload audits check every request the CLI, its hooks, the MCP report path and the Bitbucket check send, and they find no source lines.
-- **Quality.** 507 automated tests with `node --test`, engine line coverage of 99.77% and Jira app coverage of 97.83%, both enforced in CI at 90% or more.
+- **Quality.** 517 automated tests with `node --test`, engine line coverage of 99.77% and Jira app coverage of 97.83%, both enforced in CI at 90% or more.
 
 ## What we learned
 
@@ -193,7 +193,7 @@ The demo video's narration is AI-generated: narration voice by ElevenLabs (eleve
 - [ ] Video public on YouTube, under 5 minutes, opens logged out (P9.1); paste the link above.
 - [ ] Repository public, MIT license visible, README renders (P9.3).
 - [ ] Install link in README still installs the production app on a clean site.
-- [ ] Test count under "Accomplishments" re-checked on main (507 after #94).
+- [ ] Test count under "Accomplishments" re-checked on main (517 after #108).
 - [ ] Category **Apps for Software Teams** and both bonuses selected: **Best app with Atlassian MCP** and **Best Agents**, each with its write-up.
 - [ ] Both team members added on Devpost.
 - [ ] Submitted by **18:00 UTC on 22 Dec** (hard deadline 20:00 UTC); screenshot of the confirmation saved (P9.4).
