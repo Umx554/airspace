@@ -55,6 +55,10 @@ radar  →  decision issue in Jira, routed to the right person  →  merge order
 
 Airspace never locks a file and never blocks anyone's work. Rules make the decisions, not an LLM. No model reads your code.
 
+### Why not let an AI just resolve the conflict?
+
+An AI can merge the text of a conflict in seconds. It can't know whose intent should win. In the demo, one agent adds retry jitter and another caps the backoff: blending the code is easy, but "cap first, jitter on top" is a product decision, and today the agent that happens to merge second makes it silently. Some conflicts never even reach git: a setting changed in two different files merges cleanly and still breaks behaviour, so there is nothing for an AI to resolve. Airspace sends the decision to the owner in Jira while the work is still in progress, before either agent spends its run on a change that will be thrown away, and the merge order and the Bitbucket check then follow what the owner decided.
+
 ## Try it in 2 minutes
 
 No CLI, no tokens, no repository needed.
@@ -222,7 +226,7 @@ mise exec node@24 -- npm run test:engine:coverage
 ## Team
 
 - **Umer Nazir** ([@Umx554](https://github.com/Umx554)), owner
-- **Muhammad Abdullah** (@L0adn9): CLI, briefing ranker and agent skill
+- **Muhammad Abdullah** ([@L0adn9](https://github.com/L0adn9)): CLI, briefing ranker and agent skill
 
 ## License
 
@@ -242,4 +246,4 @@ mise exec node@24 -- npm run test:engine:coverage
 
 ## Contributing
 
-AI agents: follow [AGENTS.md](AGENTS.md). Humans: start with [docs/COLLABORATION.md](docs/COLLABORATION.md). Work items are GitHub issues, one per PLAN.md sub-phase. Run `scripts/agent next` to see what's open.
+See [CONTRIBUTING.md](CONTRIBUTING.md); security reports go through [SECURITY.md](SECURITY.md). AI agents: follow [AGENTS.md](AGENTS.md). Humans: start with [docs/COLLABORATION.md](docs/COLLABORATION.md). Work items are GitHub issues, one per PLAN.md sub-phase. Run `scripts/agent next` to see what's open.
