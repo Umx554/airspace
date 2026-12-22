@@ -15,9 +15,9 @@
 Teams now run many AI coding agents (Claude Code, Cursor, Codex, Copilot, Rovo Dev) alongside humans, each in its own branch/worktree. Nobody can see anyone else's in-progress work until merge.
 
 Evidence (sources in `~/Projects/codegeist-research`):
-- 27.7% of ~107k agent PRs have textual merge conflicts (AgenticFlict, arXiv 2604.03551).
-- Paired agents succeed ~30% less often than solo (CooperBench, arXiv 2601.13295).
-- Making activity visible cut destructive concurrent edits ~47% (ESEM 2026); a shared claim log cut duplicate work 78% → 0% (arXiv 2606.19616).
+- 27.67% of 107K+ agent PRs had textual merge conflicts in merge simulation (D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," [arXiv:2604.03551](https://arxiv.org/abs/2604.03551), 2026).
+- Paired agents succeed ~30% less often than solo (A. Khatua, H. Zhu, P. Tran et al., "CooperBench: Why Coding Agents Cannot be Your Teammates Yet," [arXiv:2601.13295](https://arxiv.org/abs/2601.13295), 2026).
+- Making peer activity visible in a shared Git workspace cut destructive concurrent edits ~47% (H. Özaytürk and F. Buzluca, "Coordinating Agents on a Shared Git Workspace: An Empirical Study of Action-Space Observation for Agentic Software Engineering," ESEM 2026, LIPIcs vol. 394, [doi:10.4230/LIPIcs.ESEM.2026.18](https://doi.org/10.4230/LIPIcs.ESEM.2026.18)); a shared claim log cut duplicate work 78% → 0% (D. Sarkar, "Before the Pull Request: Mining Multi-Agent Coordination," [arXiv:2606.19616](https://arxiv.org/abs/2606.19616), 2026).
 - No paper or product detects two "clean" merges that break each other (papers.md, cross-paper gaps).
 - ~40% of GitHub PRs are agent-initiated; review is the #1 delivery bottleneck for 45% of orgs.
 

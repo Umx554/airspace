@@ -17,7 +17,10 @@ Teams now run several AI coding agents (Claude Code, Cursor, Codex, Copilot, Rov
 3. **Some conflicts are invisible.** Git merges two branches "cleanly", but one renamed or changed something the other relies on, and the behaviour breaks.
 4. **It's noisy.** Lockfile and formatting conflicts take attention away from the real ones.
 
-Research behind the problem, from our [PRD](docs/PRD.md#2-problem): 27.7% of ~107k agent pull requests have textual merge conflicts (AgenticFlict, arXiv 2604.03551), and making concurrent activity visible cut destructive concurrent edits by ~47% (ESEM 2026).
+Research behind the problem, from our [PRD](docs/PRD.md#2-problem): 27.67% of 107K+ AI-agent pull requests had textual merge conflicts in merge simulation [1], and letting agents see each other's activity in a shared Git workspace cut destructive concurrent edits by ~47% on SWE-Bench Pro [2].
+
+[1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," [arXiv:2604.03551](https://arxiv.org/abs/2604.03551), 2026.  
+[2] H. Özaytürk and F. Buzluca, "Coordinating Agents on a Shared Git Workspace: An Empirical Study of Action-Space Observation for Agentic Software Engineering," ESEM 2026, LIPIcs vol. 394, [doi:10.4230/LIPIcs.ESEM.2026.18](https://doi.org/10.4230/LIPIcs.ESEM.2026.18).
 
 A conflict is a signal that two changes affect the same behaviour and someone has to decide. Airspace moves that decision to the moment the overlap starts, and gives it to the right person.
 
