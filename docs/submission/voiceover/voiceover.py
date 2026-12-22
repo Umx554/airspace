@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11,<3.12"
-# dependencies = ["chatterbox-tts==0.1.7"]
+# dependencies = ["chatterbox-tts==0.1.7", "setuptools<81"]  # setuptools: perth needs pkg_resources (#98)
 # ///
 """Render the demo-video voiceover with Chatterbox (open-source TTS, MIT).
 
