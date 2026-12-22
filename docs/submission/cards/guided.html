@@ -140,7 +140,7 @@
     const imgs = S.shots.map((sh) => { const im = new Image(); im.src = `guided/${sh.src}`; box.appendChild(im); return im; });
     await Promise.all(imgs.map((im) => im.decode()));
     await document.fonts.ready;
-    const k = WIN.w / imgs[0].naturalWidth;                 // screenshot pixels → stage pixels
+    const k = WIN.w / (S.base || imgs[0].naturalWidth);     // rect pixels (S.base wide) → stage pixels
     const toStage = ([x, y, w, h]) => [WIN.x + x * k, WIN.y + y * k, w * k, h * k];
     $('#url').textContent = S.url || 'your-site.atlassian.net · Airspace';
 
