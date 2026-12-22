@@ -22,7 +22,7 @@ Spoken pace is about 150 words a minute. Each scene's narration fits its time sl
 | 3:05–3:30 | **10. How it's built** | The architecture diagram from the README (mermaid, exported as an image). Highlight: CLI and agents on the left, App 1 for Jira (web trigger, rovo:mcp, engine, Forge SQL, KVS, scheduled trigger, UI Kit), App 2 for Bitbucket. Caption: *Technical implementation.* | "Under the hood, it's two Forge apps. The Jira app stores its data in Forge SQL, serves five tools over MCP, and draws its pages with UI Kit. The second app is the Bitbucket check. One engine makes every call with plain rules, not a language model. And the CLI runs that same engine, so a local warning and the server always agree." |
 | 3:30–3:45 | **11. Privacy** | Split screen: a hunk as it leaves the machine (`path`, line ranges, `fp`, salted `ids`) next to the source lines that stay local. Caption: *Source code never leaves the machine. Payload audits prove it.* | "Your source code never leaves your machine. Airspace only gets paths, line ranges and hashes. And our tests check every request our CLI and apps send, to prove there's no code or secrets in it." |
 | 3:45–4:00 | **12. Tested and honest** | Terminal: `npm test` summary lines (all passing), then the engine coverage line. Then the README "Limits (honest)" heading. Caption: *Impact: fewer late conflicts, decided by the owner.* | "More than five hundred automated tests, and every phase checked live on real Jira and Bitbucket. And we're honest about the limits: Airspace only sees work that reports to it, and possible means possible, not proven." |
-| 4:00–4:10 | **13. Try it** | End card: "Try it in 2 minutes: install link in the README" · `github.com/Umx554/airspace` · "Apps for Software Teams · Best app with Atlassian MCP". | "Install it from the link in our README, click Load demo scenario, and make your first decision in under two minutes. Airspace: conflicts, decided early." |
+| 4:00–4:10 | **13. Try it** | End card: "Try it in 2 minutes: install link in the README" · `github.com/airspace-team/airspace` · "Apps for Software Teams · Best app with Atlassian MCP". | "Install it from the link in our README, click Load demo scenario, and make your first decision in under two minutes. Airspace: conflicts, decided early." |
 
 Where the five judging criteria show up:
 
@@ -36,14 +36,14 @@ Where the five judging criteria show up:
 
 ## Narration: a generated voice that sounds natural
 
-Nobody on the team narrates, so the voice is generated with Chatterbox: see [voiceover/README.md](voiceover/README.md). The narration is written to be spoken: short sentences, contractions, one idea each. To keep it from sounding synthetic:
+Nobody on the team narrates, so the voice is AI-generated. The final cut uses an ElevenLabs voice (Will); the open-source Chatterbox route is kept in [voiceover/README.md](voiceover/README.md) as a fallback. The narration is written to be spoken: short sentences, contractions, one idea each. To keep it from sounding synthetic:
 
 - **Male voice, from a good reference clip:** about 10 s of one male speaker talking normally (not reading) in a quiet room. The clip decides most of the quality. Use only a voice we have the right to use (our own, or public domain).
 - **Render one scene first and listen** before rendering all 13. Re-render a weak scene with another `--seed` instead of keeping it.
 - **Natural pauses are built in** (between sentences and scenes). Don't cut them out in the edit: wall-to-wall speech sounds machine-made.
 - **Light editing only:** the script levels to −14 LUFS. No extra noise reduction, pitch or "voice enhancer" effects.
 - **Lay the voice down first, then cut the screen recording to it,** using the real start times in `out/cues.txt`.
-- **Say it in Devpost:** the narration is AI-generated (Chatterbox watermarks its audio).
+- **Say it in Devpost:** the narration is AI-generated (ElevenLabs).
 
 ## Recording checklist
 
@@ -78,11 +78,13 @@ Nobody on the team narrates, so the voice is generated with Chatterbox: see [voi
 > Built on Atlassian Forge: a Jira app (project page, issue panel, admin page, five tools on Atlassian's MCP server) and a Bitbucket merge check. Source code never leaves your machine: only paths, line ranges and hashes.
 >
 > Try it in 2 minutes: the install link and the judges' guide are in the README.
-> Code (MIT): https://github.com/Umx554/airspace
+> Code (MIT): https://github.com/airspace-team/airspace
 >
 > Atlassian Codegeist 2026 · Apps for Software Teams · Best app with Atlassian MCP
 >
-> 0:00 The problem · 0:35 Jira demo · 1:35 Two agents · 2:10 Claude Code over MCP · 2:35 Bitbucket merge check · 3:05 How it's built
+> 0:00 The problem · 0:33 Jira demo · 1:29 Two agents, real git · 2:02 Claude Code over MCP · 2:24 Bitbucket merge check · 2:51 How it's built · 3:16 Privacy, tests and limits
+>
+> Narration is AI-generated (ElevenLabs voice). Everything on screen is the real app.
 
 ## Open questions for the team
 
