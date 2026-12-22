@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airspace video: animated terminal</title>
+<!--
+  An animated terminal for the video's terminal scenes (6, 7, 12). It plays a JSON script,
+  given as ?s=<url-encoded JSON> (../video/terminal-scenes.py builds them from the real
+  transcripts, timed to the narration), and renders frame-exact with render-anim.mjs:
+    node render-anim.mjs --page terminal.html --name scene-06 --len 27.2 --query "s=..."
+  Every motion is a Web Animation over one timeline of ?len seconds, so window.__seek(ms)
+  shows any frame exactly. Open it in a browser with &play to watch it in real time.
+
+  Script: { title, layout: "single" | "split", panes: [{ id, title }], steps: [...] }
+    { at, pane, type: "cmd", prompt: { user, at, sign }, text, end }   typed with human timing,
+                                                                          finishing by `end`
+    { at, pane, type: "out", lines: [...], style, gap }   revealed line by line (`gap` s apart)
+    { at, pane, type: "clear" }                           fades the pane and starts a new screen
+    { at, type: "banner", kicker, text }                  the heading above the window
+  Styles: "" | dim | ok | bad | warn | note | head | claude (assistant text) | tool (an MCP call).
+  Words like BLOCKED, CLEARED, HIGH, OPEN, DECIDED, POSSIBLE become coloured pills that glow
+  when their line appears.
+-->
+<style>
+  :root {
+    --bg: #0b1220; --panel: #121b2e; --line: #24314d; --text: #e8edf7; --muted: #93a1bd;
+    --accent: #4c9aff; --high: #ff5c5c; --med: #ffab3d; --possible: #b38cff; --ok: #36c98e;
+    --term: #0e1526; --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", "JetBrainsMono NF", ui-monospace, "SF Mono", Menlo, monospace;
+    --ui: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: var(--ui); color: var(--text); }
+  #stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center; overflow: hidden;
+    background: radial-gradient(1200px 700px at 78% 12%, rgba(76,154,255,.10), transparent 60%),
+                radial-gradient(900px 600px at 10% 95%, rgba(179,140,255,.07), transparent 60%), var(--bg); }
+  #grid { position: absolute; inset: -60px; background-image: radial-gradient(rgba(147,161,189,.10) 1.2px, transparent 1.2px);
+    background-size: 36px 36px; }
+  #cam { position: absolute; inset: 0; transform-origin: 50% 62%; }
+  #banner { position: absolute; left: 120px; right: 120px; top: 58px; height: 112px; }
+  .bn { position: absolute; left: 0; top: 0; opacity: 0; }
+  .bn .k { font-size: 24px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  .bn .t { font-size: 44px; font-weight: 700; letter-spacing: -.015em; margin-top: 10px; }
+  #win { position: absolute; left: 120px; right: 120px; top: 196px; bottom: 64px; border-radius: 18px; overflow: hidden;
+    background: var(--term); border: 1px solid #22304b;
+    box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.02) inset; }
+  #bar { height: 56px; display: flex; align-items: center; padding: 0 22px; background: #141d31; border-bottom: 1px solid #1f2b45; }
+  #bar i { width: 15px; height: 15px; border-radius: 50%; margin-right: 10px; display: inline-block; }
+  #bar .ttl { flex: 1; text-align: center; color: var(--muted); font-size: 21px; margin-right: 75px; }
+  #panes { position: absolute; top: 56px; left: 0; right: 0; bottom: 0; display: flex; }
+  .pane { position: relative; flex: 1; overflow: hidden; }
+  .pane + .pane { border-left: 1px solid #1f2b45; }
+  .ptitle { position: absolute; top: 0; left: 0; right: 0; height: 46px; padding: 0 34px; display: flex; align-items: center;
+    font-size: 19px; color: var(--muted); border-bottom: 1px solid #18233a; background: rgba(255,255,255,.015); }
+  .ptitle b { font-weight: 600; margin-right: 10px; }
+  .view { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden;
+    -webkit-mask-image: linear-gradient(transparent 0, #000 26px, #000 calc(100% - 20px), transparent 100%); }
+  .split .view { top: 46px; }
+  .screen { position: absolute; left: 0; right: 0; top: 0; padding: 30px 40px; opacity: 0; }
+  .term { font-family: var(--mono); font-variant-ligatures: none; font-variant-emoji: text; color: #d5ddec; }
+  .single .term { font-size: 32px; line-height: 1.5; }
+  .split .term { font-size: 24px; line-height: 1.5; }
+  .ln { white-space: pre-wrap; word-break: break-word; opacity: 0; padding-left: 2ch; text-indent: -2ch; }
+  .ln.out { padding-left: 4ch; text-indent: -2ch; }
+  .ln.cmd { white-space: pre; padding-left: 0; text-indent: 0; }
+  .typed { display: inline-block; overflow: hidden; white-space: pre; vertical-align: bottom; width: 0; }
+  .cur { display: inline-block; width: .6em; height: 1.15em; background: #c9d3e6; vertical-align: -.2em; margin-left: 1px; opacity: 0; }
+  .u-alice { color: #c6a2ff; font-weight: 600; }
+  .u-bob { color: #8fb8ff; font-weight: 600; }
+  .u-you { color: #7ee2b0; font-weight: 600; }
+  .br { color: #6f7f9e; }
+  .sign { color: #6f7f9e; }
+  .dim { color: #7d8aa6; }
+  .ok { color: #7ee2b0; }
+  .bad { color: #ff8f8f; }
+  .warn { color: #ffd38a; }
+  .note { color: #ffd38a; }
+  .head { color: #6cc7d9; font-weight: 700; }
+  .claude { color: #e8edf7; }
+  .tool { color: #e8edf7; font-weight: 600; }
+  .tool .dot { color: #36c98e; }
+  .tool .args { color: #7d8aa6; font-weight: 400; }
+  .pill { display: inline; padding: 0 .35em; border-radius: .3em; font-weight: 700; text-indent: 0; }
+  .pill.bad { background: rgba(255,92,92,.16); color: #ff8f8f; box-shadow: 0 0 0 1px rgba(255,92,92,.45) inset; }
+  .pill.ok { background: rgba(54,201,142,.16); color: #7ee2b0; box-shadow: 0 0 0 1px rgba(54,201,142,.45) inset; }
+  .pill.warn { background: rgba(255,171,61,.14); color: #ffd38a; box-shadow: 0 0 0 1px rgba(255,171,61,.4) inset; }
+  .pill.poss { background: rgba(179,140,255,.16); color: #d6c2ff; box-shadow: 0 0 0 1px rgba(179,140,255,.45) inset; }
+  .glow { position: absolute; pointer-events: none; border-radius: 12px; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="grid"></div>
+  <div id="cam">
+    <div id="banner"></div>
+    <div id="win">
+      <div id="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><div class="ttl" id="ttl"></div></div>
+      <div id="panes"></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const P = new URLSearchParams(location.search);
+  const L = Number(P.get('len') || 20);              // seconds: the whole timeline
+  const S = JSON.parse(P.get('s') || 'null') || window.TERMINAL_SCRIPT;
+  const stage = document.getElementById('stage');
+  const fit = () => { const k = Math.min(innerWidth / 1920, innerHeight / 1080); stage.style.transform = `translate(-50%,-50%) scale(${k})`; };
+  fit(); addEventListener('resize', fit);
+  if (!S) { document.body.insertAdjacentHTML('beforeend', '<p style="color:#fff">no script (?s=...)</p>'); return; }
+
+  const EASE = 'cubic-bezier(.2,.8,.2,1)';
+  const ms = (s) => Math.max(0, s) * 1000;
+  const off = (t) => Math.min(1, Math.max(0, t / L));
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  // A property that changes at given times, as one animation over the whole timeline: [[t, value], ...].
+  function track(el, prop, points, fade = 0.25, easing = EASE) {
+    points = points.filter(([t]) => t <= L).sort((a, b) => a[0] - b[0]);
+    if (!points.length) return;
+    const kf = [{ [prop]: points[0][1], offset: 0 }];
+    let prev = points[0][1], last = 0;
+    for (const [t, v] of points) {
+      const a = Math.max(last, t), b = Math.min(L, a + fade);
+      kf.push({ [prop]: prev, offset: off(a), easing }, { [prop]: v, offset: off(b) });
+      prev = v; last = b;
+    }
+    kf.push({ [prop]: prev, offset: 1 });
+    el.animate(kf, { duration: ms(L), fill: 'both' });
+  }
+
+  // Pills for the words that matter.
+  const PILLS = [[/\b(BLOCKED|CONFLICT|HIGH)\b/g, 'bad'], [/\b(CLEARED|DECIDED|pass 507)\b|✓ Connected/g, 'ok'],
+                 [/\b(OPEN|MED)\b/g, 'warn'], [/\bPOSSIBLE\b/g, 'poss']];
+  const decorate = (text) => {
+    let h = esc(text);
+    for (const [re, cls] of PILLS) h = h.replace(re, (m) => `<span class="pill ${cls}">${m}</span>`);
+    return h.replace(/^● /, '<span class="dot">●</span> ');
+  };
+
+  // Human typing: log-normal gaps (~95 wpm), longer after spaces and punctuation, rare hesitations;
+  // seeded, so every render is identical (same idea as ../video/sfx.py typing_times).
+  let seed = 7;
+  const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  function gaps(text) {
+    const base = 60 / (95 * 5), out = [];
+    for (let i = 0; i < text.length; i++) {
+      let g = base * Math.exp(0.35 * gauss());
+      const p = text[i - 1] || '', c = text[i];
+      if (p === ' ') g *= 1.35;
+      if (/[.,;:!?]/.test(p)) g *= 1.6;
+      if (/[^\w\s]/.test(c)) g *= 1.25;
+      if (rnd() < 0.06) g += 0.15 + rnd() * 0.2;
+      out.push(Math.min(0.6, Math.max(0.045, g)));
+    }
+    return out;
+  }
+
+  document.getElementById('ttl').textContent = S.title || 'terminal';
+  const split = S.layout === 'split';
+  const panesEl = document.getElementById('panes');
+  panesEl.className = split ? 'split' : 'single';
+  const panes = {};
+  for (const p of S.panes || [{ id: 'main' }]) {
+    const el = document.createElement('div');
+    el.className = 'pane';
+    el.innerHTML = (split ? `<div class="ptitle">${p.title || ''}</div>` : '') + '<div class="view"></div>';
+    panesEl.appendChild(el);
+    panes[p.id] = { el, view: el.querySelector('.view'), screens: [], focus: [] };
+  }
+  const firstPane = Object.keys(panes)[0];
+  const newScreen = (pane, t) => {
+    const sc = document.createElement('div');
+    sc.className = 'screen term';
+    pane.view.appendChild(sc);
+    const s = { el: sc, start: t, end: L, lines: [] };
+    if (pane.screens.length) pane.screens[pane.screens.length - 1].end = t;
+    pane.screens.push(s);
+    return s;
+  };
+  const screenOf = (pane, t) => pane.screens[pane.screens.length - 1] || newScreen(pane, 0);
+
+  const banners = [];
+  const steps = [...(S.steps || [])].sort((a, b) => a.at - b.at);
+  for (const st of steps) {
+    if (st.type === 'banner') { banners.push(st); continue; }
+    const pane = panes[st.pane || firstPane];
+    pane.focus.push(st.type === 'cmd' ? (st.prompt?.at ?? st.at) : st.at);
+    if (st.type === 'clear') { newScreen(pane, st.at); continue; }
+    const sc = screenOf(pane, st.at);
+    if (st.type === 'cmd') {
+      const pr = st.prompt || {};
+      const ln = document.createElement('div');
+      ln.className = 'ln cmd';
+      const user = pr.user ? `<span class="u-${pr.user}">${esc(pr.user)}</span>` : '';
+      const br = pr.branch ? `<span class="br">@${esc(pr.branch)}</span>` : '';
+      const sign = pr.sign ?? '$';
+      ln.innerHTML = `${user}${br}${user || br ? ' ' : ''}<span class="sign">${esc(sign)}</span> <span class="typed">${esc(st.text)}</span><span class="cur"></span>`;
+      sc.el.appendChild(ln);
+      const g = gaps(st.text);
+      let total = g.reduce((a, b) => a + b, 0);
+      const window_ = Math.max(0.3, (st.end ?? st.at + total) - st.at);
+      const k = total > window_ ? window_ / total : 1;
+      const start = Math.max(st.at, (st.end ?? st.at + total) - total * k);
+      const shown = pr.at ?? Math.max(0, st.at - 0.35);
+      sc.lines.push({ el: ln, t: shown });
+      // the typed text: width in ch, stepping one character per key
+      const typed = ln.querySelector('.typed');
+      const kf = [{ width: '0ch', offset: 0 }];
+      let t = start;
+      g.forEach((d, i) => { t += d * k; kf.push({ width: `${i + 1}ch`, offset: off(t), easing: 'steps(1, end)' }); });
+      kf.splice(1, 0, { width: '0ch', offset: off(start), easing: 'steps(1, end)' });
+      kf.push({ width: `${st.text.length}ch`, offset: 1 });
+      for (let i = 1; i < kf.length; i++) kf[i].offset = Math.max(kf[i].offset, kf[i - 1].offset);
+      typed.animate(kf, { duration: ms(L), fill: 'both' });
+      st._typedEnd = t; st._line = ln;
+    } else if (st.type === 'out') {
+      const gap = st.gap ?? 0.05;
+      (st.lines || []).forEach((txt, i) => {
+        const ln = document.createElement('div');
+        const style = typeof txt === 'object' ? txt.style : st.style;
+        const text = typeof txt === 'object' ? txt.text : txt;
+        ln.className = `ln out ${style || ''}`;
+        if (['head', 'claude', 'tool'].includes(style)) ln.classList.remove('out');
+        ln.innerHTML = text === '' ? '&nbsp;' : decorate(text);
+        if (style === 'tool') ln.innerHTML = ln.innerHTML.replace(/\(MCP\)(\(.*\))/, '(MCP)<span class="args">$1</span>');
+        sc.el.appendChild(ln);
+        sc.lines.push({ el: ln, t: st.at + i * gap });
+      });
+    }
+  }
+
+  // Cursor: shown on the latest command line from its prompt until the next step in that pane.
+  for (const pane of Object.values(panes)) {
+    const all = steps.filter((s) => (s.pane || firstPane) === (Object.entries(panes).find(([, v]) => v === pane)[0]) && s.type !== 'banner');
+    all.forEach((st, i) => {
+      if (st.type !== 'cmd') return;
+      const cur = st._line.querySelector('.cur');
+      const from = st.prompt?.at ?? Math.max(0, st.at - 0.35);
+      const to = i + 1 < all.length ? all[i + 1].at : L;
+      track(cur, 'opacity', [[0, 0], [from, 1], [to, 0]], 0.01, 'linear');
+      cur.animate([{ visibility: 'visible' }, { visibility: 'visible', offset: 0.55 }, { visibility: 'hidden', offset: 0.56 }, { visibility: 'hidden' }],
+                  { duration: 1050, iterations: Infinity, delay: ms(st._typedEnd + 0.4) });
+    });
+  }
+
+  window.__ready = document.fonts.ready.then(() => {
+    // Lines appear (fade + 6 px rise); screens scroll to keep the newest line in view.
+    for (const pane of Object.values(panes)) {
+      const H = pane.view.clientHeight - 30;
+      pane.screens.forEach((sc) => {
+        track(sc.el, 'opacity', [[0, 0], [sc.start, 1], [sc.end, 0]], 0.3);
+        const moves = [[0, 'translateY(0px)']];
+        let y = 0;
+        for (const { el, t } of sc.lines) {
+          el.animate([{ opacity: 0, transform: 'translateY(6px)', offset: 0 },
+                      { opacity: 0, transform: 'translateY(6px)', offset: off(t) },
+                      { opacity: 1, transform: 'translateY(0)', offset: off(Math.min(L, t + 0.18)) },
+                      { opacity: 1, transform: 'translateY(0)', offset: 1 }], { duration: ms(L), fill: 'both' });
+          const bottom = el.offsetTop + el.offsetHeight + 30;
+          if (bottom - y > H) { y = bottom - H; moves.push([t, `translateY(${-y}px)`]); }
+          for (const pill of el.querySelectorAll('.pill')) {
+            pill.animate([{ filter: 'brightness(1)', offset: 0 }, { filter: 'brightness(1)', offset: off(t + 0.1) },
+                          { filter: 'brightness(1.6) drop-shadow(0 0 10px currentColor)', offset: off(t + 0.45) },
+                          { filter: 'brightness(1)', offset: off(Math.min(L, t + 1.6)) }, { filter: 'brightness(1)', offset: 1 }],
+                         { duration: ms(L), fill: 'both' });
+          }
+        }
+        track(sc.el, 'transform', moves, 0.45);
+      });
+    }
+    // Split view: the pane that is acting stays bright, the other one dims.
+    if (split) {
+      const ids = Object.keys(panes);
+      const events = ids.flatMap((id) => panes[id].focus.map((t) => [t, id])).sort((a, b) => a[0] - b[0]);
+      for (const id of ids) track(panes[id].el, 'opacity', [[0, 1], ...events.map(([t, who]) => [t, who === id ? 1 : 0.5])], 0.35);
+    }
+    // Banners crossfade.
+    const bnEl = document.getElementById('banner');
+    banners.forEach((b, i) => {
+      const el = document.createElement('div');
+      el.className = 'bn';
+      el.innerHTML = `${b.kicker ? `<div class="k">${esc(b.kicker)}</div>` : ''}<div class="t">${esc(b.text || '')}</div>`;
+      bnEl.appendChild(el);
+      const to = i + 1 < banners.length ? banners[i + 1].at : L + 1;
+      track(el, 'opacity', [[0, 0], [b.at, 1], [to - 0.2, 0]], 0.4);
+      track(el, 'transform', [[0, 'translateY(10px)'], [b.at, 'translateY(0)']], 0.6);
+    });
+    // Window entrance, slow push-in, grid drift.
+    document.getElementById('win').animate([{ opacity: 0, transform: 'translateY(24px) scale(.985)' },
+      { opacity: 1, transform: 'none', offset: off(0.6) }, { opacity: 1, transform: 'none' }], { duration: ms(L), fill: 'both', easing: EASE });
+    document.getElementById('cam').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.035)' }], { duration: ms(L), fill: 'both', easing: 'linear' });
+    document.getElementById('grid').animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-18px,-10px)' }], { duration: ms(L), fill: 'both' });
+    if (P.has('play')) { for (const a of document.getAnimations()) a.play(); }
+    else window.__seek(0);
+    return true;
+  });
+  window.__seek = (t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; } };
+})();
+</script>
+</body>
+</html>
