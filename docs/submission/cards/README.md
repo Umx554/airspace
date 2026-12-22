@@ -28,6 +28,21 @@ docs/submission/cards/export.sh        # needs Google Chrome or Chromium (CHROME
 
 It writes the seven PNGs to `png/` at 1920×1080. Check each one before you commit it: nothing may overflow its box.
 
+## Animated cards (for the video)
+
+`index.html?anim&card=N` plays card N with motion: the radar sweeps and lights each blip, the 27.7% counts up with its bar, the problem lines and recap steps enter one by one, the architecture builds and its arrows draw in with metadata flowing along them, the privacy lock snaps shut, and the end card settles. The intro finishes by about 3.5 s, then a slow push-in and a drifting background keep a card alive for as long as it is on screen. Without `?anim` the deck and the PNGs are unchanged.
+
+`render-anim.mjs` renders the cards to MP4 frame by frame: it pauses every animation at each frame's exact time, so the video is smooth and identical on every run. It needs Node 22+, Chrome or Chromium, and ffmpeg, and no npm packages. On Linux, install the Inter font first, because the cards are designed for SF Pro.
+
+```sh
+cd docs/submission/cards
+nice -n 10 node render-anim.mjs                         # all seven cards, 8 s each, into anim/ (gitignored)
+nice -n 10 node render-anim.mjs --len 11.4 01-title     # one card, matched to its voice slot
+nice -n 10 node render-anim.mjs --len 14 03-problem --query "reveal=0.6,3.1,6.0,9.2"   # problem lines on cue
+```
+
+Options: `--len` in seconds, `--fps` (30), `--crf` (16), `--out DIR`. A card renders at about 8 frames a second on a laptop.
+
 ## Facts on the cards
 
 Every fact on the cards comes from the repo: the README (problem, the four steps, "never locks a file", the architecture, privacy), docs/PRD.md (the AgenticFlict figure) and `demo/run.sh` plus `demo/seed/src/http/retry.js` (the code on card 6, with the real line numbers). The fields on card 6 are a subset of the engine's `METADATA_FIELDS`. The hash values on it are illustrative, and the card says so. If the product changes, update the card and re-export.

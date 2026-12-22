@@ -12,6 +12,7 @@ scene time slots from ../VIDEO.md, then writes into out/:
   voiceover-full.mp3              all scenes in order, each at its VIDEO.md start time or
                                   right after the previous one, never overlapping
   cues.txt                        the real start time of every scene, for the video edit
+  cues.json                       the same, read by ../video/assemble.py
 
 Usage (on a machine with an NVIDIA GPU, or any machine with patience):
 
@@ -26,6 +27,7 @@ their OK, or a public-domain recording). Never commit it: .gitignore excludes au
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -160,7 +162,7 @@ def level_and_join(scenes: list[dict]) -> None:
         return
     # Each scene starts at its VIDEO.md time, or right after the previous scene if that one ran
     # long, so scenes never overlap. cues.txt lists the real start times for the video edit.
-    inputs, filters, cues, t = [], [], [], 0.0
+    inputs, filters, cues, cue_rows, t = [], [], [], [], 0.0
     for i, sc in enumerate(have):
         src = out / f"scene-{sc['n']:02d}.mp3"
         dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -170,12 +172,14 @@ def level_and_join(scenes: list[dict]) -> None:
         inputs += ["-i", str(src)]
         ms = int(start * 1000)
         filters.append(f"[{i}:a]adelay={ms}|{ms}[a{i}]")
+        cue_rows.append({"n": sc["n"], "name": sc["name"], "start": round(start, 3), "dur": round(dur, 3)})
         cues.append(f"{int(start // 60)}:{start % 60:04.1f}  scene {sc['n']:2d} {sc['name']}  ({dur:.1f}s, planned {sc['start'] // 60}:{sc['start'] % 60:02d})")
     mix = "".join(f"[a{i}]" for i in range(len(have)))
     filters.append(f"{mix}amix=inputs={len(have)}:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[out]")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *inputs, "-filter_complex", ";".join(filters),
                     "-map", "[out]", "-ar", "48000", "-b:a", "192k", str(out / "voiceover-full.mp3")], check=True)
     (out / "cues.txt").write_text("\n".join(cues) + f"\nend {int(t // 60)}:{t % 60:04.1f}\n")
+    (out / "cues.json").write_text(json.dumps({"scenes": cue_rows, "end": round(t, 3)}, indent=1) + "\n")
     print("\n".join(cues))
     print(f"total {int(t // 60)}:{t % 60:04.1f} (must stay under 5:00)")
     print(f"wrote {out / 'voiceover-full.mp3'}")

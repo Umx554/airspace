@@ -1,25 +1,25 @@
-Teams run AI coding agents next to their developers, each in its own branch, blind to the others. In one study of over a hundred thousand agent pull requests, more than one in four hit a merge conflict. Git sees your code after you're done. Airspace sees it while you work.
+Picture your team: three AI agents coding next to two developers, each one blind to the others. Across more than a hundred thousand agent pull requests, more than one in four hit a merge conflict. Git sees your code after you're done. Airspace sees it while you work.
 
-Today, you find a conflict at merge time, after the work's done. Whoever merges second sorts it out, often an agent, not the code's owner. Some conflicts git can't even see. Airspace turns each one into an early decision.
+It goes wrong late. You find out at merge time, when the work's already done. Whoever merges second cleans up, usually an agent, not the person who owns the code. And some conflicts, git never sees at all.
 
-Here's Airspace in Jira, installed from our link on a brand-new site. One click loads a demo: four sessions, three AI agents and one person, all run through the real engine.
+So let's watch it happen. This is Airspace in Jira, freshly installed on a brand-new site. One click loads a team: three AI agents, and Carol, a human.
 
-Two agents are changing the same lines of retry.js. That's a high overlap. Carol, a human, is working next to them. That's medium. And here's one git can't see: two branches both change MAX_BACKOFF, in different files. Git merges that cleanly, and the behaviour can still break. Airspace flags it as possible. Dave's far away, so he hears nothing.
+Airspace spots trouble fast. Alice's agent and Bob's agent are rewriting the same lines of retry.js: high. Carol is editing a few lines away: medium. And this one is sneaky. Two branches change MAX_BACKOFF, in different files. Git would merge that without a word… and the behaviour could still break. Airspace calls it possible.
 
-So the overlap becomes a decision, with both intents side by side, sent to the owner. I'll pick: cap first, jitter on top. The merge plan follows. On a real repo, this decision is a Jira issue assigned to the owner, and the order goes back into Jira as Blocks links.
+Instead of a surprise at merge time, the clash becomes a decision: both intents side by side, sent to the code's owner. Cap first, jitter on top. Done… and the merge order updates itself. On a real repo, that's a Jira issue, with the order written back as Blocks links.
 
-Now with real git. Two agents, two clones, one retry function. Each sync sends line ranges and hashes, never code. Airspace spots the overlap before anyone opens a pull request. When alice's agent goes to edit those lines, it gets a two-line heads-up. Nobody can merge yet. The owner decides in Jira. Bob's cleared, and alice waits her turn. Bob merges. Alice rebases, and that's the conflict git sees, already decided: the jitter goes inside the cap. Cleared.
+Now let's do it for real. Two agents, two clones, real git. Each sync sends only line ranges and hashes… never code. The overlap shows up before anyone opens a pull request. When Alice's agent reaches for those lines, it gets a two-line heads-up. Nobody merges until the owner decides in Jira. Bob goes first. Alice rebases… and there's the conflict git sees, already decided. Cleared.
 
-Any agent can do this through Atlassian's MCP server. No CLI, no token. Here, Claude Code declares its task, checks the file, and gets a short briefing: someone else is on these lines, and there's an open decision. When it asks to open a pull request, clearance says blocked. And the skill tells it never to decide for the owner.
+Any agent can join through Atlassian's MCP server. No CLI, no token. Here, Claude Code declares its task, checks the file, and gets a briefing: someone's on these lines, and a decision is open. Then it asks: can I open the pull request? Blocked… because the owner decides, not the agent.
 
-At merge time, our second Forge app adds a Bitbucket merge check. It fails while the decision's open, and passes once the owner's decided and the order's right. To actually block the merge button, you need Bitbucket Premium. On other plans, it's a recommendation.
+At merge time, our second Forge app guards the door in Bitbucket. The check fails while the decision is open… and passes once it's decided and the order is right. Hard-blocking the merge button needs Bitbucket Premium. On other plans, it's a strong recommendation. And in Rovo Chat, the Airspace Clerk answers who's working where, and which decisions are open. It only reads… it never decides.
 
-The conflict became a decision: early, by the right person, and the merge follows it. Airspace never locks a file, and never blocks anyone's work.
+So the conflict became a decision: early, made by the right person, and the merge followed it. No locked files. Nobody blocked from working.
 
-Under the hood, it's two Forge apps. The Jira app stores its data in Forge SQL, serves five tools over MCP, and draws its pages with UI Kit. The second app is the Bitbucket check. One engine makes every call with plain rules, not a language model. And the CLI runs that same engine, so a local warning and the server always agree.
+Under the hood, two Forge apps. The Jira app keeps its data in Forge SQL, serves five MCP tools, and draws its pages with UI Kit. The Bitbucket app runs the merge check. Every call comes from plain rules, not a language model, and the CLI runs the same engine, so they always agree.
 
-Your source code never leaves your machine. Airspace only gets paths, line ranges and hashes. And our tests check every request our CLI and apps send, to prove there's no code or secrets in it.
+And your code never leaves your machine. Airspace only gets paths, line ranges and hashes. Our tests check every request we send, to prove it.
 
-More than five hundred automated tests, and every phase checked live on real Jira and Bitbucket. And we're honest about the limits: Airspace only sees work that reports to it, and possible means possible, not proven.
+Over five hundred automated tests, and every phase checked live on real Jira and Bitbucket. And we're honest about the limits. Airspace only sees work that reports to it, and possible means possible… not proven.
 
-Install it from the link in our README, click Load demo scenario, and make your first decision in under two minutes. Airspace: conflicts, decided early.
+Try it yourself: install from our README, load the demo, and make your first decision in two minutes. Airspace. Conflicts, decided early.
