@@ -85,7 +85,7 @@ Nobody on the team narrates, so the voice is AI-generated. The final cut uses an
 >
 > Atlassian Codegeist 2026 · Apps for Software Teams · Best app with Atlassian MCP
 >
-> 0:00 The problem · 0:30 Jira demo · 1:20 Two agents · 1:47 Claude Code over MCP · 2:08 Bitbucket merge check · 2:32 How it's built
+> 0:00 The problem · 0:30 Jira demo · 1:20 Two agents · 1:47 Claude Code over MCP · 2:08 Bitbucket merge check · 2:23 Rovo agent (Airspace Clerk) · 2:40 How it's built
 >
 > Sources:
 > [1] D. Ogenrwot and J. Businge, "AgenticFlict: A Large-Scale Dataset of Merge Conflicts in AI Coding Agent Pull Requests on GitHub," arXiv:2604.03551, 2026. https://arxiv.org/abs/2604.03551 (27.67% of 107K+ agent pull requests had textual merge conflicts, by merge simulation; the "more than one in four" in the video.)
