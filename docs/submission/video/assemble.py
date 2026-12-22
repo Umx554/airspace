@@ -243,9 +243,12 @@ def main() -> None:
     video = OUT / "segments" / "video.mp4"
     run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c", "copy", str(video)])
     dest = args.output or OUT / ("airspace-demo-preview.mp4" if args.preview else "airspace-demo.mp4")
-    audio = (["-i", str(voice), "-map", "0:v", "-map", "1:a", "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-             if voice else ["-map", "0:v", "-an"])
-    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video), *audio, "-c:v", "copy", "-t", f"{total:.3f}",
+    # The voice is padded to the video's exact length and the mux stops at the shorter stream.
+    # Not "-af apad" with an output "-t": that never finishes on ffmpeg 9.1 (Linux), #96 review.
+    audio = (["-i", str(voice), "-map", "0:v", "-map", "1:a", "-af", f"apad=whole_dur={total:.3f}", "-shortest",
+              "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
+             if voice else ["-map", "0:v", "-an", "-t", f"{total:.3f}"])
+    run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(video), *audio, "-c:v", "copy",
          "-movflags", "+faststart", str(dest)])
     got = duration(dest)
     print(f"wrote {dest}  ({int(got // 60)}:{got % 60:04.1f})")
