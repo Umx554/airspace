@@ -24,7 +24,21 @@ The handler never throws (a thrown error would show as a failed check with a gen
 
 ## Install and configure (workspace admin)
 
-Prerequisites: App 1 (Airspace for Jira) is installed, and you have its web trigger URL and its `CLEAR_SECRET` (the Forge variable App 1 uses for App 2).
+Prerequisites: App 1 (Airspace for Jira) is installed, and you have its web trigger URL and its `CLEAR_SECRET` (the Forge variable App 1 uses for App 2). Both values belong to whoever deploys App 1, so the check works with a copy of Airspace you deploy yourself (both apps from this repository), not with someone else's installation.
+
+Get the two values from App 1 first:
+
+```bash
+cd apps/jira
+F="mise exec node@24 -- forge"
+CLEAR_SECRET=$(openssl rand -hex 32)               # the shared secret App 2 will present
+printf '%s' "$CLEAR_SECRET" | $F variables set -e production --encrypt --read-secret-value CLEAR_SECRET
+$F deploy -e production --non-interactive          # variables take effect on the next deploy
+$F webtrigger create -f airspace-api -s <your-site>.atlassian.net -p jira -e production --non-interactive
+# prints App 1's web trigger URL: that is CLEARANCE_URL below. Keep it private.
+```
+
+Then deploy and configure App 2 (use the same environment as App 1):
 
 ```bash
 cd apps/bitbucket-check
