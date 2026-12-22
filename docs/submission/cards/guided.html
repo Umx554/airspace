@@ -54,11 +54,11 @@
   .label .s { font-size: 21px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
   .label .pill { display: inline-block; font-size: 18px; font-weight: 700; letter-spacing: .8px; padding: 3px 10px;
                  border-radius: 999px; margin-right: 10px; vertical-align: 4px; color: #0b1220; background: var(--c); }
-  #title { position: absolute; left: 40px; top: 30px; display: flex; gap: 12px; align-items: center; opacity: 0;
+  #title, .tchip { position: absolute; left: 40px; top: 30px; display: flex; gap: 12px; align-items: center; opacity: 0;
            padding: 10px 18px; border-radius: 999px; background: rgba(11, 18, 32, .88); border: 1px solid #24314d;
            font-size: 22px; color: var(--muted); letter-spacing: .3px; }
-  #title strong { color: var(--text); font-weight: 600; }
-  #title .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  #title strong, .tchip strong { color: var(--text); font-weight: 600; }
+  #title .dot, .tchip .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
   #panel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0;
            background: rgba(8, 13, 26, .72); backdrop-filter: blur(6px); }
   #panel .wrap { width: 1500px; }
@@ -157,7 +157,7 @@
     S.shots.forEach((sh, i) => {
       if (!i || !(sh.title || sh.url)) return;
       if (sh.title) {
-        const c = $('#title').cloneNode(true); c.removeAttribute('id'); c.id = `title${i}`;
+        const c = $('#title').cloneNode(true); c.removeAttribute('id'); c.className = 'tchip';
         c.querySelector('strong').textContent = sh.title; c.querySelector('span:last-child').textContent = sh.sub ? '·  ' + sh.sub : '';
         document.body.appendChild(c); chips.push({ el: c, at: ms(sh.at) });
       }
