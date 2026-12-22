@@ -6,7 +6,9 @@ Chatterbox was archived by its authors in August 2026 (no more updates), but it 
 
 ## Where to run it
 
-On a machine with an NVIDIA GPU (the Asus Zephyrus, or Umar's machine). It also runs on CPU or Apple's MPS, but slowly, and it needs about 3–4 GB of free memory: **not on the 8 GB MacBook Air.**
+**No GPU at hand? Use a free Colab GPU in the browser:** [open `colab.ipynb` in Colab](https://colab.research.google.com/github/Umx554/airspace/blob/main/docs/submission/voiceover/colab.ipynb). Switch the runtime to T4 GPU, upload the reference clip, listen to scenes 1 and 6, render all 13 scenes, and download `voiceover-out.zip`. Nothing runs on your laptop.
+
+Locally: on a machine with an NVIDIA GPU (the Asus Zephyrus). It also runs on CPU or Apple's MPS, but slowly, and it needs about 3–4 GB of free memory: **not on the 8 GB MacBook Air.**
 
 Needs: [uv](https://docs.astral.sh/uv/) (it installs Python 3.11 and Chatterbox by itself) and `ffmpeg` on PATH.
 
