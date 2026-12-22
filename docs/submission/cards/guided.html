@@ -32,7 +32,7 @@
   #cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; will-change: transform; }
   #win { position: absolute; left: 100px; top: 96px; width: 1720px; border-radius: 14px; overflow: hidden;
          background: #fff; box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
-  #bar { height: 34px; background: #1b2438; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  #bar { position: relative; height: 34px; background: #1b2438; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
   #bar i { width: 12px; height: 12px; border-radius: 50%; background: #3a4661; display: block; }
   #bar span { margin-left: 14px; font-size: 15px; color: #93a1bd; letter-spacing: .2px; }
   #shots { position: relative; width: 1720px; }
@@ -151,9 +151,35 @@
       track(im, [[ms(t) - 1, { opacity: 0 }], [ms(t) + 450, { opacity: 1 }, EASE]]);
     });
 
-    // Title chip.
+    // Title chip (and the window's URL): a shot may carry its own, which cross-fades in with it.
     $('#tt').textContent = S.title || ''; $('#ts').textContent = S.sub ? '·  ' + S.sub : '';
-    track($('#title'), [[0, { opacity: 0, transform: 'translateY(8px)' }], [500, { opacity: 1, transform: 'none' }, EASE]]);
+    const chips = [{ el: $('#title'), at: 0 }], urls = [{ el: $('#url'), at: 0 }];
+    S.shots.forEach((sh, i) => {
+      if (!i || !(sh.title || sh.url)) return;
+      if (sh.title) {
+        const c = $('#title').cloneNode(true); c.removeAttribute('id'); c.id = `title${i}`;
+        c.querySelector('strong').textContent = sh.title; c.querySelector('span:last-child').textContent = sh.sub ? '·  ' + sh.sub : '';
+        document.body.appendChild(c); chips.push({ el: c, at: ms(sh.at) });
+      }
+      if (sh.url) {
+        const u = $('#url').cloneNode(true); u.removeAttribute('id'); u.textContent = sh.url;
+        u.style.cssText = `position:absolute;left:${$('#url').offsetLeft}px;margin-left:0;opacity:0`;
+        $('#bar').appendChild(u); urls.push({ el: u, at: ms(sh.at) });
+      }
+    });
+    chips.forEach((c, i) => {
+      const end = i + 1 < chips.length ? chips[i + 1].at : null;
+      const f = i ? [[c.at - 1, { opacity: 0, transform: 'translateY(8px)' }], [c.at + 500, { opacity: 1, transform: 'none' }, EASE]]
+                  : [[0, { opacity: 0, transform: 'translateY(8px)' }], [500, { opacity: 1, transform: 'none' }, EASE]];
+      if (end !== null) f.push([end, { opacity: 1, transform: 'none' }], [end + 300, { opacity: 0, transform: 'none' }, EASE]);
+      track(c.el, f);
+    });
+    urls.forEach((u, i) => {
+      const end = i + 1 < urls.length ? urls[i + 1].at : null, f = [];
+      if (i) f.push([u.at - 1, { opacity: 0 }], [u.at + 450, { opacity: 1 }, EASE]); else f.push([0, { opacity: 1 }]);
+      if (end !== null) f.push([end, { opacity: 1 }], [end + 300, { opacity: 0 }, EASE]);
+      track(u.el, f);
+    });
 
     // Camera, spotlight and labels, step by step.
     const cam = [[0, { transform: 'translate(0px,0px) scale(1)' }]];
