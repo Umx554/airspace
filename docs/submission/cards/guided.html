@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Airspace guided screenshots</title>
+<!--
+  A guided walk through real screenshots: smooth camera moves, a spotlight on the part being
+  talked about, and labels timed to the narration. No cursor, no screen-recording jitter.
+
+    guided.html?scene=4&len=21.7      plays guided/scene-04.js (written by ../video/guided-scenes.py)
+
+  render-anim.mjs --page guided.html renders it frame-exact through window.__ready / __seek(ms).
+  A scene script sets window.SCENE = {title, shots: [{src, at}], steps: [...]}, where each step is
+    {at, focus: [x, y, w, h] in screenshot pixels, label: "text", sub: "smaller line", color: "high|med|possible|ok|accent",
+     zoom: optional max zoom, click: true (a soft ripple, no cursor), panel: "team" (the demo personas)}
+-->
+<style>
+  :root {
+    --bg: #0b1220; --panel: #121b2e; --line: #24314d; --text: #e8edf7; --muted: #93a1bd;
+    --accent: #4c9aff; --high: #ff5c5c; --med: #ffab3d; --possible: #b38cff; --ok: #36c98e;
+    --ease: cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; color: var(--text); }
+  #bg { position: absolute; inset: 0;
+        background: radial-gradient(1200px 700px at 70% 20%, #16264a 0%, transparent 60%),
+                    radial-gradient(900px 600px at 10% 90%, #13203d 0%, transparent 60%), var(--bg); }
+  #bg::after { content: ""; position: absolute; inset: 0; opacity: .35;
+               background-image: radial-gradient(#24314d 1px, transparent 1px); background-size: 32px 32px; }
+  #stage { position: absolute; inset: 0; overflow: hidden; }
+  #cam { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; will-change: transform; }
+  #win { position: absolute; left: 100px; top: 96px; width: 1720px; border-radius: 14px; overflow: hidden;
+         background: #fff; box-shadow: 0 40px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  #bar { height: 34px; background: #1b2438; display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  #bar i { width: 12px; height: 12px; border-radius: 50%; background: #3a4661; display: block; }
+  #bar span { margin-left: 14px; font-size: 15px; color: #93a1bd; letter-spacing: .2px; }
+  #shots { position: relative; width: 1720px; }
+  #shots img { position: absolute; left: 0; top: 0; width: 1720px; display: block; }
+  #shots img:first-child { position: relative; }
+  #spot { position: absolute; border-radius: 12px; pointer-events: none; opacity: 0;
+          box-shadow: 0 0 0 4000px rgba(6, 10, 20, .58); }
+  #spot::after { content: ""; position: absolute; inset: -3px; border-radius: 14px; border: 3px solid var(--c, #4c9aff);
+                 box-shadow: 0 0 24px var(--c, #4c9aff); }
+  .ripple { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%;
+            border: 3px solid #4c9aff; opacity: 0; }
+  #labels { position: absolute; inset: 0; pointer-events: none; }
+  .label { position: absolute; max-width: 640px; padding: 16px 22px 16px 20px; border-radius: 14px;
+           background: rgba(14, 21, 38, .94); border: 1px solid #2b3a5c; box-shadow: 0 18px 50px rgba(0,0,0,.45);
+           opacity: 0; display: flex; gap: 14px; align-items: flex-start; }
+  .label b { display: block; width: 6px; align-self: stretch; border-radius: 3px; background: var(--c); }
+  .label .t { font-size: 30px; font-weight: 650; line-height: 1.2; letter-spacing: -.2px; }
+  .label .s { font-size: 21px; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+  .label .pill { display: inline-block; font-size: 18px; font-weight: 700; letter-spacing: .8px; padding: 3px 10px;
+                 border-radius: 999px; margin-right: 10px; vertical-align: 4px; color: #0b1220; background: var(--c); }
+  #title { position: absolute; left: 100px; top: 34px; display: flex; gap: 12px; align-items: center; opacity: 0;
+           font-size: 22px; color: var(--muted); letter-spacing: .3px; }
+  #title strong { color: var(--text); font-weight: 600; }
+  #title .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); }
+  #panel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0;
+           background: rgba(8, 13, 26, .72); backdrop-filter: blur(6px); }
+  #panel .wrap { width: 1500px; }
+  #panel h2 { font-size: 44px; font-weight: 700; letter-spacing: -.5px; margin-bottom: 10px; }
+  #panel p.lead { font-size: 26px; color: var(--muted); margin-bottom: 40px; }
+  #panel .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+  .who { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 26px 24px; opacity: 0; }
+  .who .k { font-size: 16px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--c); }
+  .who .n { font-size: 30px; font-weight: 650; margin: 10px 0 14px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .who .i { font-size: 22px; line-height: 1.35; }
+  .who .f { font-size: 19px; color: var(--muted); margin-top: 12px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+</style>
+</head>
+<body>
+<div id="bg"></div>
+<div id="stage">
+  <div id="cam">
+    <div id="win">
+      <div id="bar"><i></i><i></i><i></i><span id="url">your-site.atlassian.net · Airspace</span></div>
+      <div id="shots"></div>
+      <div id="spot"></div>
+    </div>
+  </div>
+  <div id="labels"></div>
+  <div id="title"><span class="dot"></span><strong id="tt"></strong><span id="ts"></span></div>
+  <div id="panel"><div class="wrap">
+    <h2>One click loads a demo team</h2>
+    <p class="lead">Four people and agents, each on their own branch, none able to see the others.</p>
+    <div class="grid">
+      <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Claude Code</div><div class="n">alice-claude</div>
+        <div class="i">“Add retry jitter”</div><div class="f">src/http/retry.js · lines 18–24</div></div>
+      <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Codex</div><div class="n">bob-codex</div>
+        <div class="i">“Cap backoff at 5 s”</div><div class="f">src/http/retry.js · lines 22–23<br>config/defaults.js</div></div>
+      <div class="who" style="--c: var(--ok)"><div class="k">Human developer</div><div class="n">carol</div>
+        <div class="i">“Timeout default”</div><div class="f">src/http/client.js</div></div>
+      <div class="who" style="--c: var(--accent)"><div class="k">AI agent · Cursor</div><div class="n">dave-cursor</div>
+        <div class="i">“Dark theme”</div><div class="f">src/ui/theme.css</div></div>
+    </div>
+  </div></div>
+</div>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  const LEN = Number(q.get('len') || 10) * 1000;
+  const scene = String(q.get('scene') || '4').padStart(2, '0');
+  const EASE = 'cubic-bezier(.2,.8,.2,1)';
+  const $ = (s) => document.querySelector(s);
+  const ms = (s) => Math.max(0, Math.min(LEN, s * 1000));
+  const WIN = { x: 100, y: 96 + 34, w: 1720 };   // where the screenshot sits on the stage (below the bar)
+
+  function load(src) { return new Promise((ok, fail) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => fail(new Error('no ' + src)); document.head.appendChild(s); }); }
+
+  // One animation per element over the whole scene, keyframes placed by time (WAAPI offsets).
+  function track(elm, frames) {
+    const kf = frames.map(([t, props, easing]) => ({ offset: Math.min(1, Math.max(0, t / LEN)), ...props, easing: easing || 'linear' }));
+    kf.sort((a, b) => a.offset - b.offset);
+    if (kf[0].offset > 0) kf.unshift({ ...kf[0], offset: 0 });
+    if (kf[kf.length - 1].offset < 1) kf.push({ ...kf[kf.length - 1], offset: 1 });
+    elm.animate(kf, { duration: LEN, fill: 'both' });
+  }
+
+  function pose(rect, zoomMax, k) {
+    // Camera that frames rect (stage coords) with room for the label; 1 = whole window.
+    if (!rect) return { s: 1, x: 0, y: 0 };
+    const [x, y, w, h] = rect;
+    const s = Math.max(1, Math.min(zoomMax || 1.9, 1500 / w, 640 / h));
+    const cx = x + w / 2, cy = y + h / 2;
+    let tx = 960 - cx * s, ty = 470 - cy * s;
+    tx = Math.min(0, Math.max(1920 - 1920 * s, tx));
+    ty = Math.min(0, Math.max(1080 - 1080 * s, ty));
+    return { s, x: tx, y: ty };
+  }
+
+  window.__ready = (async () => {
+    await load(`guided/scene-${scene}.js`);
+    const S = window.SCENE;
+    const box = $('#shots');
+    const imgs = S.shots.map((sh) => { const im = new Image(); im.src = `guided/${sh.src}`; box.appendChild(im); return im; });
+    await Promise.all(imgs.map((im) => im.decode()));
+    await document.fonts.ready;
+    const k = WIN.w / imgs[0].naturalWidth;                 // screenshot pixels → stage pixels
+    const toStage = ([x, y, w, h]) => [WIN.x + x * k, WIN.y + y * k, w * k, h * k];
+    $('#url').textContent = S.url || 'your-site.atlassian.net · Airspace';
+
+    // Shots cross-fade at their times.
+    imgs.forEach((im, i) => {
+      if (i === 0) return;
+      const t = S.shots[i].at;
+      track(im, [[ms(t) - 1, { opacity: 0 }], [ms(t) + 450, { opacity: 1 }, EASE]]);
+    });
+
+    // Title chip.
+    $('#tt').textContent = S.title || ''; $('#ts').textContent = S.sub ? '·  ' + S.sub : '';
+    track($('#title'), [[0, { opacity: 0, transform: 'translateY(8px)' }], [500, { opacity: 1, transform: 'none' }, EASE]]);
+
+    // Camera, spotlight and labels, step by step.
+    const cam = [[0, { transform: 'translate(0px,0px) scale(1)' }]];
+    const spot = $('#spot'); const spotK = [[0, { opacity: 0 }]];
+    let prev = { s: 1, x: 0, y: 0 }, prevAt = 0;
+    const steps = S.steps.slice().sort((a, b) => a.at - b.at);
+    steps.forEach((st, i) => {
+      const t = ms(st.at), next = i + 1 < steps.length ? ms(steps[i + 1].at) : LEN;
+      const r = st.focus ? toStage(st.focus) : null;
+      const p = st.panel ? { s: 1, x: 0, y: 0 } : pose(r, st.zoom);
+      const move = Math.min(1100, Math.max(500, (next - t) * 0.45));
+      cam.push([t, { transform: `translate(${prev.x}px,${prev.y}px) scale(${prev.s})` }]);
+      cam.push([t + move, { transform: `translate(${p.x}px,${p.y}px) scale(${p.s})` }, EASE]);
+      prev = p;
+      // Spotlight in window coordinates (unscaled; the camera scales it).
+      if (r && !st.panel && st.spot !== false) {
+        const [x, y, w, h] = st.focus.map((v) => v * k);
+        const pad = 10;
+        const geo = { left: `${x - pad}px`, top: `${y + 34 - pad}px`, width: `${w + 2 * pad}px`, height: `${h + 2 * pad}px` };
+        spotK.push([t, { opacity: spotK.length > 1 ? 1 : 0 }]);
+        spotK.push([t + move * .8, { opacity: 1, ...geo }, EASE]);
+        spot.style.setProperty('--c', `var(--${st.color || 'accent'})`);
+      } else {
+        spotK.push([t, { opacity: 1 }]); spotK.push([t + 400, { opacity: 0 }, EASE]);
+      }
+      // Click ripple: where the camera will put the focus centre.
+      if (st.click && r) {
+        const rp = document.createElement('div'); rp.className = 'ripple';
+        const cx = (r[0] + r[2] / 2) * p.s + p.x, cy = (r[1] + r[3] / 2) * p.s + p.y;
+        rp.style.left = `${cx}px`; rp.style.top = `${cy}px`; $('#labels').appendChild(rp);
+        const c0 = t + move + 150;
+        track(rp, [[c0 - 1, { opacity: 0, transform: 'scale(.4)' }], [c0, { opacity: 1, transform: 'scale(.4)' }],
+                   [c0 + 700, { opacity: 0, transform: 'scale(4)' }, 'cubic-bezier(.1,.6,.3,1)']]);
+      }
+      // Label next to the focus, in screen space after the move.
+      if (st.label && r) {
+        const lb = document.createElement('div'); lb.className = 'label';
+        lb.style.setProperty('--c', `var(--${st.color || 'accent'})`);
+        lb.innerHTML = `<b></b><div><div class="t">${st.pill ? `<span class="pill">${st.pill}</span>` : ''}${st.label}</div>${st.sub ? `<div class="s">${st.sub}</div>` : ''}</div>`;
+        $('#labels').appendChild(lb);
+        const sx = r[0] * p.s + p.x, sy = r[1] * p.s + p.y, sw = r[2] * p.s, sh = r[3] * p.s;
+        const below = sy + sh + 28, above = sy - 28;
+        const lh = st.sub ? 130 : 80;
+        let top = below + lh < 1050 ? below : Math.max(30, above - lh);
+        let left = Math.min(1900 - 660, Math.max(40, sx));
+        lb.style.left = `${left}px`; lb.style.top = `${top}px`;
+        const a = t + move * .75, b = next - 250;
+        track(lb, [[a - 1, { opacity: 0, transform: 'translateY(14px)', filter: 'blur(6px)' }],
+                   [a + 550, { opacity: 1, transform: 'none', filter: 'blur(0px)' }, EASE],
+                   [Math.max(a + 600, b), { opacity: 1, transform: 'none', filter: 'blur(0px)' }],
+                   [Math.max(a + 900, b + 250), { opacity: 0, transform: 'translateY(-6px)', filter: 'blur(4px)' }, EASE]]);
+      }
+      // The team panel (scene 3).
+      if (st.panel === 'team') {
+        const end = st.until ? ms(st.until) : next;
+        track($('#panel'), [[t - 1, { opacity: 0 }], [t + 500, { opacity: 1 }, EASE], [end - 400, { opacity: 1 }], [end, { opacity: 0 }, EASE]]);
+        document.querySelectorAll('.who').forEach((w, j) => {
+          const a = t + 300 + j * 260;
+          track(w, [[a - 1, { opacity: 0, transform: 'translateY(22px) scale(.97)', filter: 'blur(6px)' }],
+                    [a + 600, { opacity: 1, transform: 'none', filter: 'blur(0px)' }, EASE]]);
+        });
+      }
+      prevAt = t;
+    });
+    track($('#cam'), cam);
+    track(spot, spotK);
+    // A very slow drift so a held frame never looks frozen.
+    $('#stage').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.015)' }], { duration: LEN, fill: 'both' });
+    return true;
+  })();
+
+  window.__seek = (t) => { for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; } };
+})();
+</script>
+</body>
+</html>
